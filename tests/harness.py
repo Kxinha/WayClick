@@ -20,6 +20,13 @@ import fcntl, os, select, struct, sys, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["WAYCLICK_DEVICE_FILTER"] = "wctest"
+# sem servidor de som: um bipe de teste não pode sair no fone de quem roda
+# (o som de verdade é medido na caixa do kwin_nested, com PipeWire próprio,
+# e lá dentro WCTEST_SANDBOX deixa o som da caixa ligado)
+if os.environ.get("WCTEST_SANDBOX") != "1":
+    os.environ["PIPEWIRE_REMOTE"] = "wctest-no-audio"
+    os.environ["PULSE_SERVER"] = "unix:/nonexistent/wctest-no-audio"
+    os.environ["QT_AUDIO_BACKEND"] = "pipewire"
 import wayclick as a                                        # noqa: E402
 
 a.DEVICE_FILTER = b"wctest"

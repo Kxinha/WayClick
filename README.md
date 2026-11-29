@@ -849,6 +849,15 @@ began. **Settings > Sound volume** sets them to 25, 50, 75 (the default) or
 -13.4 dBFS and was easy to lose under game audio; now it is 150 ms at -1.9 dBFS
 with harmonics (measured on the silent output of an isolated box).
 
+The sounds have their own entry in the KDE volume mixer,
+apart from **Notification Sounds**. Up to 1.14.1 they went through Qt's
+`QSoundEffect`, which Qt 6.12 opens as a notification stream, and WirePlumber
+keeps one shared volume and mute for all of those: with Notification Sounds
+muted in KDE, F8 made no sound at all. Since 1.14.2 they play through a
+`QAudioSink`, which WirePlumber stores under the app's own name, so muting
+notifications no longer silences WayClick (`tests/t_sounds_kwin.py` records
+the five sounds coming out of a box with notifications muted).
+
 ### Send key to a window
 
 Make a list of up to 8 open windows and WayClick feeds each one its own key on
@@ -1170,6 +1179,7 @@ python3 tests/t_sober_accounts.py                   # Sober accounts on a fake S
 python3 tests/t_sober_accounts_kwin.py              # two accounts with the real Sober at once, in a nested KWin
 python3 tests/t_winsend_ui.py                       # the Window tab: rows, saving, matching, held typing, rounds on a fake KWin
 sg input -c "python3 tests/t_sounds_ui.py"          # the sounds: each WAV, Sound volume, F8 with a delay (arm, tick, tick, go, off)
+python3 tests/t_sounds_kwin.py                      # the F8 sounds recorded from the output of a box with Notification Sounds muted
 python3 tests/t_winsend_kwin.py                     # Send key to a window in a nested KWin with Xwayland: games, KWrite, Dock, a typist
 ```
 

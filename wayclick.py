@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """WayClick — autoclicker para Wayland via /dev/uinput (kernel), sem X11."""
 import base64, binascii, ctypes, fcntl, glob, grp, hashlib, json, math, os, pwd
-import collections, random, re, select
+import array, collections, random, re, select
 import shlex, shutil, socket, struct
 import signal, subprocess, sys, tempfile, threading, time, unicodedata
 import urllib.request, wave
@@ -38,7 +38,7 @@ except ImportError:
              "python3-pyside6.qtmultimedia\n"
              "  any distro:    pip install --user PySide6")
 
-VERSION = "1.14.1"
+VERSION = "1.14.2"
 HOMEPAGE = "https://github.com/gabrielmf1998/WayClick"
 
 # ------------------------------------------------------------ updates ----
@@ -8379,6 +8379,16 @@ class Beeper:
     mais baixo com o mesmo pico) e pico em -1,9 dBFS, e o volume é
     do usuário (Configurações > Volume dos sons).
 
+    Tocam por um QAudioSink, não pelo QSoundEffect: no Qt 6.12 o
+    QSoundEffect abre o stream com media.role = Notification, e o
+    WirePlumber guarda o volume e o mudo de todos esses numa chave só
+    (state-stream.lua, formKey). Quem silencia "Sons de notificação" no
+    KDE silenciava o WayClick junto, e o F8 não fazia som nenhum (1.14.1,
+    medido numa caixa com esse mudo). O QAudioSink sai como "Music" e o
+    WirePlumber guarda pelo nome do app, então o WayClick fica com o
+    volume e o mudo dele no mixer. O volume do menu é aplicado nas
+    amostras, para não mexer no volume do stream que o mixer guarda.
+
     on/off: o atalho armou ou desarmou (notas subindo ou descendo). tick:
     cada segundo do atraso antes de começar. go: o atraso acabou e começou.
     mon/moff: um macro ligou ou desligou, em outras notas, para não
@@ -8388,6 +8398,9 @@ class Beeper:
     #                          XDG_RUNTIME_DIR até reiniciar e seria tocado
     LEAD_MS = 15             # silêncio antes: a saída que acorda não come
     #                          o começo do som
+    TAIL_MS = 80             # silêncio depois: parar o stream ao fim dos
+    #                          dados não corta o que ainda está no buffer
+    MAX_LIVE = 6             # streams tocando ao mesmo tempo, no máximo
     # nome: (notas em Hz, ms de cada nota, silêncio entre elas, ganho)
     SOUNDS = {
         "on": ((987.77, 1479.98), 75, 0, 1.0),
@@ -8401,9 +8414,12 @@ class Beeper:
     DEFAULT_VOLUME = 75
 
     def __init__(self, volume=DEFAULT_VOLUME):
-        self.effects = {}
         self.player = None
         self.paths = {}
+        self.pcm = {}            # nome: amostras int16 estéreo (array "h")
+        self._scaled = {}        # nome: as mesmas no volume atual
+        self.live = []           # (QAudioSink, QBuffer) tocando agora
+        self._qt = None
         self.volume = self.clamp(volume) / 100.0
         d = os.path.join(os.environ.get("XDG_RUNTIME_DIR")
                          or tempfile.gettempdir(),
@@ -8418,17 +8434,43 @@ class Beeper:
         except OSError:
             return
         try:                     # QtMultimedia é pacote separado em algumas distros
-            from PySide6.QtCore import QUrl
-            from PySide6.QtMultimedia import QSoundEffect
+            from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+            # QAudio já aqui: sem ele importado o PySide não converte o
+            # estado do stateChanged e o sink nunca é fechado
+            from PySide6.QtMultimedia import (QAudio, QAudioFormat,
+                                              QAudioSink, QMediaDevices)
         except ImportError:
-            self.player = (shutil.which("paplay") or shutil.which("pw-play")
+            self.player = (shutil.which("pw-play") or shutil.which("paplay")
                            or shutil.which("aplay"))
             return
+        self._qt = (QBuffer, QByteArray, QIODevice, QAudioSink,
+                    QMediaDevices, QAudio)
+        # a primeira pergunta pela saída de som sobe o backend de áudio do
+        # Qt e leva uns 600 ms (medido no Qt 6.12, com e sem PipeWire): feita
+        # logo depois de abrir, e não no primeiro F8, que travaria a janela
+        # e atrasaria o primeiro som
+        self.warm = False
+        QTimer.singleShot(0, self._warm_up)
+        # estéreo: um stream mono chegou 6 dB mais baixo na caixa (a
+        # conversão para os dois lados divide o sinal)
+        self.format = QAudioFormat()
+        self.format.setSampleRate(self.RATE)
+        self.format.setChannelCount(2)
+        self.format.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+        tail = [0] * int(self.RATE * self.TAIL_MS / 1000)
         for name, path in self.paths.items():
-            eff = QSoundEffect()
-            eff.setSource(QUrl.fromLocalFile(path))
-            eff.setVolume(self.volume)
-            self.effects[name] = eff
+            try:
+                with wave.open(path) as w:
+                    mono = array.array("h", w.readframes(w.getnframes()))
+            except (OSError, EOFError, wave.Error):
+                continue
+            if sys.byteorder != "little":     # WAV é little endian, o Int16
+                mono.byteswap()               # do Qt é o da máquina
+            mono.extend(tail)
+            both = array.array("h", bytes(len(mono) * 4))
+            both[0::2] = mono
+            both[1::2] = mono
+            self.pcm[name] = both
 
     @classmethod
     def clamp(cls, volume):
@@ -8440,8 +8482,18 @@ class Beeper:
 
     def set_volume(self, volume):
         self.volume = self.clamp(volume) / 100.0
-        for eff in self.effects.values():
-            eff.setVolume(self.volume)
+        self._scaled.clear()
+
+    def scaled(self, name):
+        """As amostras de um som já no volume do menu."""
+        data = self._scaled.get(name)
+        if data is None:
+            vals = self.pcm[name]
+            if self.volume < 1.0:
+                v = self.volume
+                vals = array.array("h", (int(x * v) for x in vals))
+            data = self._scaled[name] = vals.tobytes()
+        return data
 
     @classmethod
     def samples(cls, freqs, ms, gap_ms=0, gain=1.0):
@@ -8473,9 +8525,8 @@ class Beeper:
         os.replace(path + ".tmp", path)
 
     def play(self, name):
-        eff = self.effects.get(name)
-        if eff is not None:
-            eff.play()
+        if self._qt is not None and name in self.pcm:
+            self._play_qt(name)
         elif self.player and name in self.paths:
             argv = [self.player]
             base = os.path.basename(self.player)
@@ -8486,6 +8537,53 @@ class Beeper:
             subprocess.Popen(argv + [self.paths[name]],
                              stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
+
+    def _warm_up(self):
+        if not self.warm:
+            self.warm = True
+            self._qt[4].defaultAudioOutput()
+
+    def _play_qt(self, name):
+        QBuffer, QByteArray, QIODevice, QAudioSink, QMediaDevices, _ = \
+            self._qt
+        self.warm = True
+        dev = QMediaDevices.defaultAudioOutput()
+        if dev.isNull():
+            return               # sem saída de som (caixa, servidor)
+        while len(self.live) >= self.MAX_LIVE:
+            self._finish(self.live[0])
+        sink = QAudioSink(dev, self.format)
+        buf = QBuffer()
+        buf.setData(QByteArray(self.scaled(name)))
+        buf.open(QIODevice.OpenModeFlag.ReadOnly)
+        entry = (sink, buf)
+        self.live.append(entry)
+        sink.stateChanged.connect(
+            lambda state, e=entry: self._state(e, state))
+        sink.start(buf)
+
+    def _state(self, entry, state):
+        QAudio = self._qt[5]
+        if state in (QAudio.State.IdleState, QAudio.State.StoppedState):
+            # fora do sinal: apagar o sink dentro do sinal dele derruba o Qt
+            QTimer.singleShot(0, lambda: self._finish(entry))
+
+    def _finish(self, entry):
+        if entry not in self.live:
+            return
+        self.live.remove(entry)
+        sink, buf = entry
+        try:
+            sink.stateChanged.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        sink.stop()
+        buf.close()
+        sink.deleteLater()
+
+    def stop(self):
+        for entry in list(self.live):
+            self._finish(entry)
 
 
 # -------------------------------------- injeção direcionada a uma janela ----
@@ -22114,6 +22212,7 @@ class App(QWidget):
         if self.engine.screen is not None:
             self.engine.screen.stop()
         self._save_cfg()
+        self.beeper.stop()
         # por último: o resto da limpeza ainda repinta o estado, e repintar
         # uma bandeja já removida estouraria
         if self.tray:

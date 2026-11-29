@@ -862,6 +862,16 @@ de 69 ms com pico em -13,4 dBFS e sumia fácil no som de um jogo; agora tem 150
 ms com pico em -1,9 dBFS e harmônicos (medido na saída muda de uma caixa
 isolada).
 
+Os sons têm uma entrada própria no mixer de volume do KDE,
+separada de **Sons de notificação**. Até a 1.14.1 eles
+passavam pelo `QSoundEffect` do Qt, que o Qt 6.12 abre como stream de
+notificação, e o WirePlumber guarda um volume e um mudo só para todos esses:
+com os sons de notificação mudos no KDE, o F8 não fazia som nenhum. Desde a
+1.14.2 eles tocam por um `QAudioSink`, que o WirePlumber guarda pelo nome do
+próprio app, então silenciar as notificações não silencia mais o WayClick
+(`tests/t_sounds_kwin.py` grava os cinco sons saindo de uma caixa com as
+notificações mudas).
+
 ### Mandar tecla para uma janela
 
 Monte uma lista de até 8 janelas abertas e o WayClick alimenta cada uma com a
@@ -1191,6 +1201,7 @@ python3 tests/t_sober_accounts.py                   # as Contas do Sober num Sob
 python3 tests/t_sober_accounts_kwin.py              # duas contas com o Sober de verdade ao mesmo tempo, num KWin aninhado
 python3 tests/t_winsend_ui.py                       # a aba Janela: linhas, salvar, achar a janela, digitação guardada, rodadas num KWin falso
 sg input -c "python3 tests/t_sounds_ui.py"          # os sons: cada WAV, Volume dos sons, F8 com atraso (armar, tique, tique, começar, desligar)
+python3 tests/t_sounds_kwin.py                      # os sons do F8 gravados na saída de uma caixa com os sons de notificação mudos
 python3 tests/t_winsend_kwin.py                     # Mandar tecla para uma janela num KWin aninhado com Xwayland: jogos, KWrite, Doca, alguém digitando
 ```
 
