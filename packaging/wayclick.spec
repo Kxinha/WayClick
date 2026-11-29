@@ -6,7 +6,7 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.14.0
+Version:        1.14.1
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
@@ -77,6 +77,13 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Sun Nov 29 2026 gabrielmf1998 <noreply@github.com> - 1.14.1-1
+- The hotkey sounds are louder and longer: two notes of 75 ms with
+  harmonics at -1.9 dBFS, where the old beep was 69 ms at -13.4 dBFS and
+  got lost under game audio
+- A start delay ticks each second and plays a sound when clicking begins
+- Settings > Sound volume (25, 50, 75 or 100%) with a sample when picked
+
 * Fri Nov 27 2026 gabrielmf1998 <noreply@github.com> - 1.14.0-1
 - Send key to a window takes a list: up to 8 windows, each with its own
   key and interval, and the same window can take two keys

@@ -199,7 +199,7 @@ enough for a 1366×768 screen.
 
 The menu bar has the rest: **File** starts, stops, hides to tray and quits;
 **Settings** holds **Theme** and **Language** (English, Português BR) plus the
-sound and autostart toggles; **Help** links here and shows the version. Both
+sound toggles, **Sound volume** and autostart; **Help** links here and shows the version. Both
 preferences are saved. The language defaults to your locale, so a Brazilian
 system opens in Portuguese with no setup.
 
@@ -841,8 +841,13 @@ It is not the trigger. Arming makes the trigger live, and the trigger is what
 runs things — which is what lets "arm with F8, run while holding left click"
 be two separate, obvious settings.
 
-**Sound feedback** — a short high beep when it starts, low when it stops, so you
-know the hotkey registered without looking.
+**Sound feedback.** Two notes going up when the hotkey arms it and down when
+it stops, so you know the hotkey registered without looking. With a start
+delay, each second of the countdown ticks and a double note says the clicking
+began. **Settings > Sound volume** sets them to 25, 50, 75 (the default) or
+100% and plays a sample. Until 1.14.0 the arm beep was a 69 ms sine peaking at
+-13.4 dBFS and was easy to lose under game audio; now it is 150 ms at -1.9 dBFS
+with harmonics (measured on the silent output of an isolated box).
 
 ### Send key to a window
 
@@ -1164,6 +1169,7 @@ python3 tests/t_sidenav.py                          # the sidebar: groups, dots,
 python3 tests/t_sober_accounts.py                   # Sober accounts on a fake Sober: lock, pasta, closing only its copy, the page, the Dock
 python3 tests/t_sober_accounts_kwin.py              # two accounts with the real Sober at once, in a nested KWin
 python3 tests/t_winsend_ui.py                       # the Window tab: rows, saving, matching, held typing, rounds on a fake KWin
+sg input -c "python3 tests/t_sounds_ui.py"          # the sounds: each WAV, Sound volume, F8 with a delay (arm, tick, tick, go, off)
 python3 tests/t_winsend_kwin.py                     # Send key to a window in a nested KWin with Xwayland: games, KWrite, Dock, a typist
 ```
 
