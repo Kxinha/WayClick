@@ -10,7 +10,7 @@ verdade: o play do Beeper é trocado por uma lista.
     QT_QPA_PLATFORM=offscreen nice -n 19 dbus-run-session -- \\
         python3 -B tests/t_sounds_ui.py
 """
-import json, math, os, sys, time, wave
+import array, inspect, json, math, os, sys, time, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as h                                         # noqa: E402
@@ -67,6 +67,26 @@ check("the countdown tick is short and quieter",
 check("'go' has two notes with a gap and sits between",
       100 <= got["go"][0] <= 140 and got["tick"][1] < got["go"][1]
       < got["on"][1] + 0.1, str(got["go"]))
+# 1.14.1 tocava pelo QSoundEffect, que no Qt 6.12 sai como Notification e
+# o WirePlumber muta junto com "Sons de notificação" do KDE
+check("it plays through a QAudioSink, never a QSoundEffect",
+      b._qt is not None and b._qt[3].__name__ == "QAudioSink"
+      and "QSoundEffect(" not in inspect.getsource(a.Beeper),
+      str(b._qt))
+check("stereo, the same on both sides (mono came 6 dB lower in the box)",
+      b.format.channelCount() == 2 and len(b.pcm["on"]) % 2 == 0
+      and b.pcm["on"][0::2] == b.pcm["on"][1::2]
+      and max(b.pcm["on"]) > 20000)
+b.set_volume(100)
+FULL_ON = max(abs(v) for v in array.array("h", b.scaled("on")))
+tail = b.pcm["on"][-int(a.Beeper.RATE * a.Beeper.TAIL_MS / 1000) * 2:]
+check("each sound ends in silence, so stopping its stream cuts nothing",
+      tail and not any(tail), str(len(tail)))
+b.set_volume(75)
+check("75% scales the samples, 100% leaves them as they are",
+      abs(max(abs(v) for v in array.array("h", b.scaled("on")))
+          - FULL_ON * 0.75) <= 2 and FULL_ON == max(
+          abs(v) for v in array.array("h", b.pcm["on"])), str(FULL_ON))
 check("the volume is clamped and starts at 75%",
       b.volume == 0.75 and a.Beeper.clamp(500) == 100
       and a.Beeper.clamp(-3) == 5 and a.Beeper.clamp("x") == 75)
@@ -79,15 +99,21 @@ w = a.App()
 played = []
 w.beeper.play = lambda n: played.append((n, round(time.monotonic(), 3)))
 pump(0.3)
+t0 = time.monotonic()
+w.beeper._qt[4].defaultAudioOutput()
+dt = (time.monotonic() - t0) * 1000
+# a primeira pergunta leva uns 600 ms: no primeiro F8 travaria a janela
+check("the sound output is looked up right after opening, not on the first F8",
+      w.beeper.warm and dt < 50, f"{dt:.1f} ms")
 acts = w.m_vol.actions()
 check("Settings has Sound volume with 25, 50, 75 and 100%, 75 ticked",
       [x.text() for x in acts] == ["25%", "50%", "75%", "100%"]
       and [x.isChecked() for x in acts] == [False, False, True, False])
 acts[1].trigger()
 pump(0.1)
-check("picking 50% sets every sound to 0.5 and plays a sample",
-      w.beeper.volume == 0.5 and all(e.volume() == 0.5
-                                     for e in w.beeper.effects.values())
+half = max(abs(v) for v in array.array("h", w.beeper.scaled("on")))
+check("picking 50% halves the samples and plays a sample",
+      w.beeper.volume == 0.5 and abs(half - FULL_ON / 2) <= 2
       and [p[0] for p in played] == ["on"]
       and [x.isChecked() for x in acts] == [False, True, False, False],
       str(played))

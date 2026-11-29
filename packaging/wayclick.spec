@@ -6,7 +6,7 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.14.1
+Version:        1.14.2
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
@@ -77,6 +77,16 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Sun Nov 29 2026 gabrielmf1998 <noreply@github.com> - 1.14.2-1
+- The hotkey sounds play again when Notification Sounds are muted in KDE:
+  they go through a QAudioSink with their own entry in the volume mixer
+  instead of a QSoundEffect, which Qt 6.12 opens as a notification.
+- Stereo output at the full level of the sound, each stream closed after it
+  plays, and the sound output looked up right after opening instead of on
+  the first F8 (about 600 ms on Qt 6.12).
+- Tests: the harness has no audio server, and t_sounds_kwin records the
+  sounds from a box with notifications muted.
+
 * Sun Nov 29 2026 gabrielmf1998 <noreply@github.com> - 1.14.1-1
 - The hotkey sounds are louder and longer: two notes of 75 ms with
   harmonics at -1.9 dBFS, where the old beep was 69 ms at -13.4 dBFS and
