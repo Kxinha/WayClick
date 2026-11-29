@@ -202,7 +202,7 @@ em inglês), o que cabe numa tela de 1366×768.
 
 O resto está na barra de menus: **Arquivo** inicia, para, esconde na bandeja e
 sai; **Configurações** tem **Tema** e **Idioma** (English, Português BR), além
-dos toggles de som e de iniciar com o sistema; **Ajuda** leva ao projeto e
+dos toggles de som, de **Volume dos sons** e de iniciar com o sistema; **Ajuda** leva ao projeto e
 mostra a versão. As duas preferências ficam salvas. O idioma vem do locale do
 sistema, então uma máquina brasileira já abre em português sem configurar nada.
 
@@ -853,8 +853,14 @@ Ele não é o gatilho. Armar faz o gatilho valer, e o gatilho é quem roda as
 coisas — que é o que permite "armar no F8 e rodar segurando o clique esquerdo"
 serem duas configurações separadas e óbvias.
 
-**Som ao acionar** — um bipe agudo ao ligar e grave ao desligar, para você saber
-que o atalho pegou sem precisar olhar.
+**Som ao acionar.** Duas notas subindo quando o atalho arma e descendo quando
+para, para você saber que o atalho pegou sem precisar olhar. Com atraso para
+começar, cada segundo da contagem faz um tique e uma nota dupla avisa que os
+cliques começaram. **Configurações > Volume dos sons** deixa em 25, 50, 75 (o
+padrão) ou 100% e toca uma amostra. Até a 1.14.0 o bipe de armar era um seno
+de 69 ms com pico em -13,4 dBFS e sumia fácil no som de um jogo; agora tem 150
+ms com pico em -1,9 dBFS e harmônicos (medido na saída muda de uma caixa
+isolada).
 
 ### Mandar tecla para uma janela
 
@@ -1184,6 +1190,7 @@ python3 tests/t_sidenav.py                          # a barra lateral: grupos, p
 python3 tests/t_sober_accounts.py                   # as Contas do Sober num Sober falso: trava, pasta, fechar só a cópia dela, a página, a Doca
 python3 tests/t_sober_accounts_kwin.py              # duas contas com o Sober de verdade ao mesmo tempo, num KWin aninhado
 python3 tests/t_winsend_ui.py                       # a aba Janela: linhas, salvar, achar a janela, digitação guardada, rodadas num KWin falso
+sg input -c "python3 tests/t_sounds_ui.py"          # os sons: cada WAV, Volume dos sons, F8 com atraso (armar, tique, tique, começar, desligar)
 python3 tests/t_winsend_kwin.py                     # Mandar tecla para uma janela num KWin aninhado com Xwayland: jogos, KWrite, Doca, alguém digitando
 ```
 

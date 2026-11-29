@@ -9,8 +9,8 @@ import urllib.request, wave
 try:
     from PySide6.QtCore import (Qt, QEvent, QObject, QPointF, QRectF, QSize,
                                 QTimer, QUrl, Signal, Slot)
-    from PySide6.QtGui import (QAction, QBrush, QColor, QDesktopServices,
-                               QFontDatabase, QIcon,
+    from PySide6.QtGui import (QAction, QActionGroup, QBrush, QColor,
+                               QDesktopServices, QFontDatabase, QIcon,
                                QImage, QLinearGradient,
                                QKeySequence, QPainter, QPainterPath, QPalette,
                                QPen, QPixmap,
@@ -38,7 +38,7 @@ except ImportError:
              "python3-pyside6.qtmultimedia\n"
              "  any distro:    pip install --user PySide6")
 
-VERSION = "1.14.0"
+VERSION = "1.14.1"
 HOMEPAGE = "https://github.com/gabrielmf1998/WayClick"
 
 # ------------------------------------------------------------ updates ----
@@ -8370,26 +8370,50 @@ def note_text(note):
 
 # ------------------------------------------------------------------- som ----
 class Beeper:
-    """Dois blips curtos (agudo = ligou, grave = desligou). Sem arquivo externo:
-    os WAVs são sintetizados no primeiro uso."""
-    RATE = 44100
+    """Os sons do app, sintetizados no primeiro uso (sem arquivo externo).
 
-    def __init__(self):
+    Até 1.14.0 eram um blip senoidal de 69 ms com pico em -13,4 dBFS:
+    medido na saída de som de uma caixa isolada, e com o headset em 50% ele
+    chega a uns -31 dBFS, que some no meio do som de um jogo. Agora cada som
+    tem duas notas de 75 ms (ou mais), com harmônicos (um seno puro soa
+    mais baixo com o mesmo pico) e pico em -1,9 dBFS, e o volume é
+    do usuário (Configurações > Volume dos sons).
+
+    on/off: o atalho armou ou desarmou (notas subindo ou descendo). tick:
+    cada segundo do atraso antes de começar. go: o atraso acabou e começou.
+    mon/moff: um macro ligou ou desligou, em outras notas, para não
+    confundir com o atalho de armar."""
+    RATE = 44100
+    REV = 2                  # muda quando o som muda: o WAV antigo fica no
+    #                          XDG_RUNTIME_DIR até reiniciar e seria tocado
+    LEAD_MS = 15             # silêncio antes: a saída que acorda não come
+    #                          o começo do som
+    # nome: (notas em Hz, ms de cada nota, silêncio entre elas, ganho)
+    SOUNDS = {
+        "on": ((987.77, 1479.98), 75, 0, 1.0),
+        "off": ((1479.98, 739.99), 75, 0, 1.0),
+        "go": ((1760.0, 1760.0), 45, 25, 0.9),
+        "tick": ((1174.66,), 30, 0, 0.45),
+        "mon": ((783.99, 1174.66), 85, 0, 1.0),
+        "moff": ((1174.66, 783.99), 85, 0, 1.0),
+    }
+    VOLUMES = (25, 50, 75, 100)
+    DEFAULT_VOLUME = 75
+
+    def __init__(self, volume=DEFAULT_VOLUME):
         self.effects = {}
         self.player = None
         self.paths = {}
+        self.volume = self.clamp(volume) / 100.0
         d = os.path.join(os.environ.get("XDG_RUNTIME_DIR")
-                         or tempfile.gettempdir(), f"wayclick-{os.getuid()}")
+                         or tempfile.gettempdir(),
+                         f"wayclick-{os.getuid()}", f"sounds-{self.REV}")
         try:
             os.makedirs(d, exist_ok=True)
-            # on/off: armar o clique. mon/moff: um macro ligou ou desligou,
-            # duas notas subindo ou descendo, para não confundir com o outro
-            for name, freqs in (("on", (1046.5,)), ("off", (622.25,)),
-                                ("mon", (783.99, 1174.66)),
-                                ("moff", (1174.66, 783.99))):
+            for name, spec in self.SOUNDS.items():
                 path = os.path.join(d, f"{name}.wav")
                 if not os.path.exists(path):
-                    self._write_wav(path, freqs)
+                    self._write_wav(path, *spec)
                 self.paths[name] = path
         except OSError:
             return
@@ -8403,35 +8427,65 @@ class Beeper:
         for name, path in self.paths.items():
             eff = QSoundEffect()
             eff.setSource(QUrl.fromLocalFile(path))
-            eff.setVolume(0.35)
+            eff.setVolume(self.volume)
             self.effects[name] = eff
 
     @classmethod
-    def _write_wav(cls, path, freqs, ms=70):
-        if isinstance(freqs, (int, float)):
-            freqs = (freqs,)
-        if len(freqs) > 1:
-            ms = 55
+    def clamp(cls, volume):
+        try:
+            v = int(volume)
+        except (TypeError, ValueError):
+            v = cls.DEFAULT_VOLUME
+        return max(5, min(100, v))
+
+    def set_volume(self, volume):
+        self.volume = self.clamp(volume) / 100.0
+        for eff in self.effects.values():
+            eff.setVolume(self.volume)
+
+    @classmethod
+    def samples(cls, freqs, ms, gap_ms=0, gain=1.0):
+        """As amostras de um som (int16), sem o cabeçalho do WAV."""
         n = int(cls.RATE * ms / 1000)
         fade = int(cls.RATE * 0.006)      # rampa: sem ela o blip estala
-        frames = bytearray()
-        for freq in freqs:
+        out = [0] * int(cls.RATE * cls.LEAD_MS / 1000)
+        peak = 0.85 * 32767 * gain / 1.2    # 1.2: o pico da soma abaixo
+        for k, freq in enumerate(freqs):
+            if k and gap_ms:
+                out += [0] * int(cls.RATE * gap_ms / 1000)
             for i in range(n):
                 amp = min(1.0, i / fade, (n - i) / fade)
-                v = int(20000 * amp * math.sin(2 * math.pi * freq * i
-                                               / cls.RATE))
-                frames += struct.pack("<h", v)
-        with wave.open(path, "wb") as w:
+                ph = 2 * math.pi * freq * i / cls.RATE
+                v = math.sin(ph) + 0.3 * math.sin(2 * ph) \
+                    + 0.15 * math.sin(3 * ph)
+                out.append(int(max(-32767, min(32767, peak * amp * v))))
+        return out
+
+    @classmethod
+    def _write_wav(cls, path, freqs, ms=75, gap_ms=0, gain=1.0):
+        if isinstance(freqs, (int, float)):
+            freqs = (freqs,)
+        vals = cls.samples(freqs, ms, gap_ms, gain)
+        data = struct.pack(f"<{len(vals)}h", *vals)
+        with wave.open(path + ".tmp", "wb") as w:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(cls.RATE)
-            w.writeframes(bytes(frames))
+            w.writeframes(data)
+        os.replace(path + ".tmp", path)
 
     def play(self, name):
         eff = self.effects.get(name)
         if eff is not None:
             eff.play()
         elif self.player and name in self.paths:
-            subprocess.Popen([self.player, self.paths[name]],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            argv = [self.player]
+            base = os.path.basename(self.player)
+            if base == "paplay":
+                argv.append(f"--volume={int(self.volume * 65536)}")
+            elif base == "pw-play":
+                argv.append(f"--volume={self.volume:.2f}")
+            subprocess.Popen(argv + [self.paths[name]],
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
 
 
 # -------------------------------------- injeção direcionada a uma janela ----
@@ -12966,6 +13020,7 @@ TRANSLATIONS = {
             'Sleep {a} não é um número',
         'Sound when a macro turns on or off':
             'Som quando um macro liga ou desliga',
+        'Sound volume': 'Volume dos sons',
         'Sound when it turns on or off':
             'Som quando ligar ou desligar',
         'Two notes going up when the macro starts and down when it stops. Settings > Sound when a macro turns on or off silences every macro.':
@@ -19500,6 +19555,8 @@ class App(QWidget):
         self.sound = QCheckBox(_("Sound feedback on hotkey"))
         self.sound.setChecked(cfg.get("sound", True))
         self.macro_sound = bool(cfg.get("macro_sound", True))
+        self.sound_volume = Beeper.clamp(cfg.get("sound_volume",
+                                                 Beeper.DEFAULT_VOLUME))
         self.autostart = QCheckBox(_("Start with system"))
         self.autostart.setChecked(autostart_enabled())
         self.autostart.toggled.connect(self._toggle_autostart)
@@ -19944,7 +20001,7 @@ class App(QWidget):
         self.autostop.timeout.connect(self._tick_autostop)
         self._remain = 0
 
-        self.beeper = Beeper()
+        self.beeper = Beeper(self.sound_volume)
         self.holder = None      # MouseHold, quando o gatilho é botão
         self.trig_watcher = None  # HotkeyWatcher, quando o gatilho é tecla
         self.bridge = None      # KWinBridge, criado sob demanda
@@ -20305,6 +20362,17 @@ class App(QWidget):
         self.act_msound.setCheckable(True)
         self.act_msound.setChecked(self.macro_sound)
         self.act_msound.toggled.connect(self._set_macro_sound)
+        self.m_vol = self.m_set.addMenu(_("Sound volume"))
+        self.vol_acts = {}
+        vol_group = QActionGroup(self.m_vol)
+        now = self.sound_volume
+        for v in Beeper.VOLUMES:
+            act = self.m_vol.addAction(f"{v}%")
+            act.setCheckable(True)
+            act.setChecked(v == now)
+            vol_group.addAction(act)
+            act.triggered.connect(lambda _c=False, x=v: self._set_volume(x))
+            self.vol_acts[v] = act
         self.act_auto = self.m_set.addAction(_("Start with system"))
         self.act_auto.setCheckable(True)
         self.act_auto.toggled.connect(self.autostart.setChecked)
@@ -20429,6 +20497,7 @@ class App(QWidget):
         self.act_site.setText(_("Project on GitHub"))
         self.act_sound.setText(_("Sound feedback on hotkey"))
         self.act_msound.setText(_("Sound when a macro turns on or off"))
+        self.m_vol.setTitle(_("Sound volume"))
         self.act_auto.setText(_("Start with system"))
         self.act_updates.setText(_("Check for updates on start"))
         self.act_update.setText(_("Check for updates"))
@@ -20661,6 +20730,16 @@ class App(QWidget):
         elif self.macro_sound:
             self.beeper.play(which)
 
+    def _set_volume(self, volume):
+        """Volume dos sons, e uma amostra na hora para ouvir como ficou."""
+        self.sound_volume = Beeper.clamp(volume)
+        self.beeper.set_volume(self.sound_volume)
+        for v, act in getattr(self, "vol_acts", {}).items():
+            act.setChecked(v == self.sound_volume)
+        self.beeper.play("on")
+        if hasattr(self, "_save_timer"):
+            self._save_timer.start()
+
     def _set_macro_sound(self, on):
         self.macro_sound = bool(on)
         if hasattr(self, "_save_timer"):
@@ -20781,11 +20860,16 @@ class App(QWidget):
         self._paint_status()
 
     def _tick(self):
+        """Um segundo do atraso. Cada segundo faz um tique curto e o fim um
+        som próprio: com o atraso, o bipe do atalho vinha segundos antes do
+        primeiro clique, e o começo de verdade não fazia som nenhum."""
         self._left -= 1
         if self._left > 0:
             self.status.setText(_("Starting in {n}s…", n=self._left))
+            self._beep("tick")
         else:
             self.countdown.stop()
+            self._beep("go")
             self._engage()
 
     # ---------------------------------------------------------- engines --
@@ -21936,6 +22020,7 @@ class App(QWidget):
                 "mode": self.mode_key(),
                 "sound": self.sound.isChecked(),
                 "macro_sound": self.macro_sound,
+                "sound_volume": self.sound_volume,
                 "mouse_name": self.selected_mouse()[1],
                 "click_enabled": self.click_box.isChecked(),
                 "key_enabled": self.key_box.isChecked(),
