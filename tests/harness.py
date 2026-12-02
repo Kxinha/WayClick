@@ -33,6 +33,12 @@ a.DEVICE_FILTER = b"wctest"
 a.GRAB_EVERYTHING = True
 a.AUTO_UPDATE_CHECK = False
 a.SYSTEM_TRAY = False
+# os relays (◉) de um teste numa pasta dele: nunca falar com um relay do
+# WayClick de quem roda
+if os.environ.get("WCTEST_SANDBOX") != "1":
+    import tempfile as _tf
+    _RELAYS = _tf.mkdtemp(prefix="wctest-relays-")
+    a.relay_dir = lambda: _RELAYS
 
 EV_KEY, EV_REL, EV_SYN = 1, 2, 0
 FMT, SIZE = a.EVENT_FMT, a.EVENT_SIZE
@@ -237,6 +243,9 @@ def check(label, ok, detail=""):
 
 def finish():
     Recorder.stop_all()
+    if "_RELAYS" in globals():
+        import shutil as _sh
+        _sh.rmtree(_RELAYS, ignore_errors=True)
     n, bad = len(RESULTS), RESULTS.count(False)
     print(f"\n{n - bad}/{n} passed")
     for fd in READERS.values():

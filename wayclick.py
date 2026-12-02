@@ -38,7 +38,7 @@ except ImportError:
              "python3-pyside6.qtmultimedia\n"
              "  any distro:    pip install --user PySide6")
 
-VERSION = "1.15.0"
+VERSION = "1.16.0"
 HOMEPAGE = "https://github.com/gabrielmf1998/WayClick"
 
 # ------------------------------------------------------------ updates ----
@@ -9160,16 +9160,21 @@ class KeyRow(QWidget):
 
 
 def target_way(data):
-    """Por onde a tecla chega a uma janela da lista: "x11" (endereçada, sem
-    foco), "dock" (o teclado da Doca) ou "focus" (foco por um instante)."""
+    """Por onde a tecla chega a uma janela da lista: "relay" (aberta pelo
+    WayClick, sem foco), "x11" (endereçada, sem foco), "dock" (o teclado da
+    Doca) ou "focus" (foco por um instante)."""
     data = data or {}
     if data.get("where") == "dock":
         return "dock"
+    if data.get("relay"):
+        return "relay"
     return "x11" if data.get("xid") else "focus"
 
 
-WAY_MARK = {"x11": "⌨", "dock": "▣", "focus": "◐"}
+WAY_MARK = {"relay": "◉", "x11": "⌨", "dock": "▣", "focus": "◐"}
 WAY_TIPS = {
+    "relay": "Opened by WayClick: the key goes straight to it, with no "
+             "focus at all, even minimized. Your desktop sees nothing.",
     "x11": "X11 window: the key goes straight to it, without focus, even "
            "minimized or on another desktop.",
     "dock": "A window inside the Dock: the key goes through the Dock's own "
@@ -9198,7 +9203,7 @@ class TargetRow(QWidget):
         self.want = {"cls": str(spec.get("cls") or ""),
                      "title": str(spec.get("title") or ""),
                      "where": "dock" if spec.get("where") == "dock"
-                     else "desk"}
+                     else "desk", "acc": str(spec.get("acc") or "")}
         self.win = QComboBox()
         self.win.setSizeAdjustPolicy(
             QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -9266,13 +9271,20 @@ class TargetRow(QWidget):
             for i, (_ic, _l, d) in enumerate(items):
                 if d["id"] == keep["id"]:
                     return i, "id"
+        acc = self.want.get("acc")
+        if acc:
+            # aberta pelo WayClick: a conta diz qual é, mesmo reaberta
+            for i, (_ic, _l, d) in enumerate(items):
+                if d.get("acc") == acc and same(d):
+                    return i, "acc"
+            return -1, ""
         if not cls:
             return -1, ""
         for i, (_ic, _l, d) in enumerate(items):
             if same(d) and d.get("title") == title:
                 return i, "exact"
         free = [i for i, (_ic, _l, d) in enumerate(items)
-                if same(d) and d["id"] not in taken]
+                if same(d) and d["id"] not in taken and not d.get("acc")]
         return (free[0], "cls") if len(free) == 1 else (-1, "")
 
     def fill(self, items, pick=None):
@@ -9301,7 +9313,8 @@ class TargetRow(QWidget):
         d = self.win.currentData() or {}
         if d and not d.get("gone"):
             self.want = {"cls": d.get("cls", ""), "title": d.get("title", ""),
-                         "where": d.get("where", "desk")}
+                         "where": d.get("where", "desk"),
+                         "acc": d.get("acc", "")}
         self._paint_way()
         if not quiet:
             self.changed.emit()
@@ -9319,8 +9332,11 @@ class TargetRow(QWidget):
         return d if d and not d.get("gone") else None
 
     def spec(self):
-        return dict(self.want, key=self.catcher.name, code=self.catcher.code,
-                    every=round(self.every.value(), 1))
+        d = dict(self.want, key=self.catcher.name, code=self.catcher.code,
+                 every=round(self.every.value(), 1))
+        if not d.get("acc"):
+            d.pop("acc", None)          # só as abertas pelo WayClick
+        return d
 
     def show_state(self, t):
         """t: o alvo do WindowSender (hits, ms, error) ou None."""
@@ -9967,9 +9983,18 @@ class WindowSender(threading.Thread):
                 pass
 
     def _round(self, due):
+        # cada janela ◉ no seu relay, todas juntas: uma que demora a desenhar
+        # (até meio segundo) não atrasa as outras
+        rel = [threading.Thread(target=self._relay_safe, args=(t,),
+                                daemon=True)
+               for t in due if t["kind"] == "relay"]
+        for th in rel:
+            th.start()
         for t in due:
             if t["kind"] == "x11":
                 self._x11(t)
+        for th in rel:
+            th.join()
         dock = [t for t in due if t["kind"] == "dock"]
         if dock:
             d = self.dock
@@ -9980,6 +10005,26 @@ class WindowSender(threading.Thread):
         if desk:
             self._flash(desk, self.bridge, self._desk_key, hide=True,
                         hold=True)
+
+    # ------------------------------------------------------------- relay --
+    def _relay_safe(self, t):
+        try:
+            self._relay(t)
+        except Exception as e:              # noqa: BLE001
+            t["error"] = str(e)
+
+    def _relay(self, t):
+        """Pelo relay da janela: sem foco, o KWin nem fica sabendo."""
+        ans = RelayClient.key(t["relay"], t["code"], self.HOLD_S,
+                              t.get("title"))
+        if ans is None:
+            t["error"] = _("The window is closed.")
+        elif not ans.get("ok"):
+            t["error"] = _("The window is not ready yet.")
+        else:
+            t["hits"] += 1
+            t["ms"] = float(ans.get("ms") or 0)
+            t["error"] = ""
 
     # --------------------------------------------------------------- X11 --
     def _xi(self):
@@ -11357,6 +11402,767 @@ SOBER_ACCOUNT_HERE = "{name} is already open in the Dock."
 SOBER_ACCOUNT_LINK = ("Sober is already open in {name}, and it takes a link "
                       "only when it opens, so {url} was not opened. Close it "
                       "first.")
+# ---------------------------------------------------- o relay Wayland --
+# No Wayland só o compositor manda teclas, e só para a janela com o foco: o
+# envio de antes (◐) emprestava o foco. Um programa aberto pelo WayClick
+# (as contas do Sober, o Sober de sempre) fala com o KWin por este relay, um
+# processo pequeno (só a biblioteca padrão) no escopo dele, que repassa tudo
+# e pode entregar uma tecla direto ao programa, sem o KWin saber: o desktop
+# não vê nada, nem o foco muda. O relay pede ao KWin um contexto de
+# segurança igual ao do flatpak (o programa segue tratado como sandbox, com
+# os mesmos protocolos), e põe o nome da conta no título da janela.
+# Medido no KWin 6.8 aninhado com o Sober de verdade, NVIDIA e Mesa:
+# minimizado e com o foco do KWin em outra janela o tempo todo, as teclas
+# chegaram no campo de texto do Roblox; cada uma levou uns 110 ms.
+WL_RELAY_SRC = r'''"""WayClick Wayland relay: between one program and the compositor.
+
+Every message passes as it is, except:
+* the security context global is hidden from the program, so flatpak gives
+  it this socket instead of opening its own straight into the compositor
+  (the relay opens one itself, with the same app id, so the compositor
+  still treats the program as sandboxed);
+* on request (the control socket), a key goes to the program without the
+  compositor's focus: keyboard enter, the window "activated", the key
+  pressed until the program draws 2 frames with it, released, and the
+  focus taken back, all invisible to the compositor and to the desktop.
+  While that runs, a frame callback the compositor holds back (a minimized
+  or covered window) is answered by the relay, so a program that waits for
+  them still draws (about 25 frames a second) for that moment; the
+  compositor's late answer is dropped.
+
+usage: python3 -I relay.py LISTEN CTL APP_ID LABEL -- program args...
+The upstream compositor is $WAYLAND_DISPLAY; the program gets LISTEN.
+LABEL (may be empty) goes after the window titles, "Sober — Alt", so each
+copy is told apart in the task bar and found again by WayClick.
+Exits with the program's exit code. Stdlib only.
+"""
+import json, os, signal, socket, struct, subprocess, sys, threading, time
+
+MAXFDS = 28
+ANC = socket.CMSG_SPACE(MAXFDS * 4)
+SECCTX = "wp_security_context_manager_v1"
+# what KWin 6.8 hides from sandboxed programs, for a compositor that has
+# no security context (then the relay connects as itself)
+PRIVILEGED = {SECCTX, "org_kde_kwin_fake_input", "kde_lockscreen_overlay_v1",
+              "org_kde_plasma_window_management", "zkde_screencast_unstable_v1",
+              "ext_data_control_manager_v1",
+              "org_kde_plasma_activation_feedback"}
+ACTIVATED, SUSPENDED = 4, 9
+FAKE_FPS = 25.0
+
+
+def u32(b, o):
+    return struct.unpack_from("<I", b, o)[0]
+
+
+def wlstr(b, o):
+    n = u32(b, o)
+    s = b[o + 4:o + 3 + n].decode("utf-8", "replace") if n else ""
+    return s, o + 4 + ((n + 3) & ~3)
+
+
+def msg(oid, op, payload=b""):
+    return struct.pack("<II", oid, ((8 + len(payload)) << 16) | op) + payload
+
+
+def pstr(t):
+    b = t.encode() + b"\0"
+    return struct.pack("<I", len(b)) + b + b"\0" * (-len(b) % 4)
+
+
+def now_ms():
+    return int(time.monotonic() * 1000) & 0xffffffff
+
+
+class Busy(Exception):
+    pass
+
+
+def upstream_path():
+    d = os.environ.get("WAYLAND_DISPLAY") or "wayland-0"
+    if d.startswith("/"):
+        return d
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", d)
+
+
+class _Free:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+FREE = _Free()
+
+
+class Conn:
+    """One connection of the program, and its own to the compositor."""
+
+    def __init__(self, relay, cs, ss):
+        self.relay, self.cs, self.ss = relay, cs, ss
+        self.lock = threading.RLock()        # everything sent to the program
+        self.kind = {1: "wl_display"}
+        self.xsurf, self.top_x, self.tops = {}, {}, {}
+        self.titles = {}
+        self.keyboards = set()
+        self.repeat_delay = 600
+        self.focus = None                    # surface with the real focus
+        self.serial = 1
+        self.cfg = {}                        # toplevel -> (w, h, states)
+        self.xs_pending = {}                 # xdg_surface -> configure serial
+        self.fake_serials = set()
+        self.frames = {}                     # callback -> asked at
+        self.faked = set()                   # callbacks the relay answered
+        self.ncommit = 0                     # commits, all surfaces
+        self.hidden = set()                  # registry names hidden
+        self.inj = None                      # the key being sent
+        self.dead = False
+
+    # ------------------------------------------------------------ wire --
+    def pump(self, src, dst, parse, to_client):
+        buf, fds = b"", []
+        lk = self.lock if to_client else FREE
+        try:
+            while True:
+                data, anc, _f, _a = src.recvmsg(65536, ANC)
+                for lvl, typ, cd in anc:
+                    if lvl == socket.SOL_SOCKET and typ == socket.SCM_RIGHTS:
+                        n = len(cd) // 4
+                        fds += struct.unpack(f"<{n}i", cd[:n * 4])
+                if not data:
+                    break
+                buf += data
+                with lk:
+                    off, out = 0, []
+                    while len(buf) - off >= 8:
+                        size = u32(buf, off + 4) >> 16
+                        if size < 8 or len(buf) - off < size:
+                            break
+                        r = parse(buf, off, size)
+                        if r is True:
+                            out.append(buf[off:off + size])
+                        elif r:
+                            out.append(r)
+                        off += size
+                    buf = buf[off:]
+                    chunk = b"".join(out)
+                    if chunk:
+                        self._send(dst, chunk, fds)
+                        for f in fds:
+                            os.close(f)
+                        fds = []
+        except OSError:
+            pass
+        finally:
+            self.dead = True
+            for s in (self.cs, self.ss):
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    @staticmethod
+    def _send(dst, data, fds):
+        anc = [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                struct.pack(f"<{len(fds)}i", *fds))] if fds else []
+        n = dst.sendmsg([data], anc)
+        if n < len(data):
+            dst.sendall(data[n:])
+
+    def tell(self, data):
+        """Something of the relay's own to the program (lock held)."""
+        self.cs.sendall(data)
+
+    # ------------------------------------------------- program -> comp --
+    def on_request(self, b, off, size):
+        oid = u32(b, off)
+        op = u32(b, off + 4) & 0xffff
+        k = self.kind.get(oid)
+        p = off + 8
+        if k == "wl_surface":
+            if op == 3:                                  # frame
+                self.frames[u32(b, p)] = time.monotonic()
+            elif op == 6:                                # commit
+                self.ncommit += 1
+        elif k == "wl_display" and op == 1:
+            self.kind[u32(b, p)] = "wl_registry"
+        elif k == "wl_registry" and op == 0:
+            iface, q = wlstr(b, p + 4)
+            if iface in ("wl_compositor", "wl_seat", "xdg_wm_base"):
+                self.kind[u32(b, q + 4)] = iface
+        elif k == "wl_compositor" and op == 0:
+            self.kind[u32(b, p)] = "wl_surface"
+        elif k == "wl_seat" and op == 1:
+            nid = u32(b, p)
+            self.kind[nid] = "wl_keyboard"
+            self.keyboards.add(nid)
+        elif k == "xdg_wm_base" and op == 2:
+            nid = u32(b, p)
+            self.kind[nid] = "xdg_surface"
+            self.xsurf[nid] = u32(b, p + 4)
+        elif k == "xdg_surface":
+            if op == 1:                                  # get_toplevel
+                nid = u32(b, p)
+                self.kind[nid] = "xdg_toplevel"
+                self.tops[nid] = self.xsurf.get(oid)
+                self.top_x[nid] = oid
+            elif op == 4:                                # ack_configure
+                s = u32(b, p)
+                if s in self.fake_serials:
+                    self.fake_serials.discard(s)
+                    real = self.xs_pending.pop(oid, None)
+                    # acking ours acks the compositor's before it too
+                    return msg(oid, 4, struct.pack("<I", real)) \
+                        if real is not None else None
+                if self.xs_pending.get(oid) == s:
+                    self.xs_pending.pop(oid, None)
+        elif k == "xdg_toplevel" and op == 2:            # set_title
+            title = wlstr(b, p)[0]
+            label = self.relay.label
+            if label and not title.endswith(" — " + label):
+                title = f"{title} — {label}" if title else label
+                self.titles[oid] = title
+                return msg(oid, 2, pstr(title))
+            self.titles[oid] = title
+        return True
+
+    # ------------------------------------------------- comp -> program --
+    def on_event(self, b, off, size):
+        oid = u32(b, off)
+        op = u32(b, off + 4) & 0xffff
+        k = self.kind.get(oid)
+        p = off + 8
+        if oid in self.frames or oid in self.faked:
+            if op == 0:                                  # wl_callback.done
+                self.frames.pop(oid, None)
+                if oid in self.faked:
+                    return None                          # answered already
+            return True
+        if k == "wl_display" and op == 1:                # delete_id
+            gone = u32(b, p)
+            self.faked.discard(gone)
+            self.frames.pop(gone, None)
+            self.kind.pop(gone, None)
+            self.keyboards.discard(gone)
+            self.tops.pop(gone, None)
+            self.top_x.pop(gone, None)
+            self.xsurf.pop(gone, None)
+            self.cfg.pop(gone, None)
+            self.titles.pop(gone, None)
+        elif k == "wl_registry":
+            if op == 0:
+                name = u32(b, p)
+                iface, _q = wlstr(b, p + 4)
+                if iface in self.relay.hide:
+                    self.hidden.add(name)
+                    return None
+            elif op == 1 and u32(b, p) in self.hidden:
+                return None
+        elif k == "wl_keyboard":
+            if op in (1, 2, 3, 4):
+                self.serial = max(self.serial, u32(b, p))
+            inj = self.inj
+            if op == 1:                                  # enter
+                self.focus = u32(b, p + 4)
+                if inj is not None and oid in inj["kbds"]:
+                    inj["real"] = True       # the user came in: stays his
+            elif op == 2:                                # leave
+                self.focus = None
+                if inj is not None and oid in inj["kbds"] and inj["down"]:
+                    # our key is down: let it go before the real leave
+                    inj["down"] = False
+                    return self._key(oid, inj["code"], 0) + b[off:off + size]
+            elif op == 5:                                # repeat_info
+                self.repeat_delay = struct.unpack_from("<i", b, p + 4)[0]
+        elif k == "xdg_toplevel" and op == 0:            # configure
+            w, h = struct.unpack_from("<ii", b, p)
+            n = u32(b, p + 8)
+            st = list(struct.unpack_from(f"<{n // 4}I", b, p + 12))
+            self.cfg[oid] = (w, h, st)
+            inj = self.inj
+            if inj is not None and inj.get("top") == oid \
+                    and not inj["real"] and ACTIVATED not in st:
+                # the compositor reconfigures in the middle: still ours
+                st2 = [s for s in st if s != SUSPENDED] + [ACTIVATED]
+                arr = struct.pack(f"<{len(st2)}I", *st2)
+                return msg(oid, 0, struct.pack("<iiI", w, h, len(arr)) + arr)
+        elif k == "xdg_surface" and op == 0:
+            self.xs_pending[oid] = u32(b, p)
+        return True
+
+    # ---------------------------------------------------------- inject --
+    def _key(self, kbd, code, state):
+        return msg(kbd, 3, struct.pack("<IIII", self.serial, now_ms(),
+                                       code, state))
+
+    def _configure(self, top, on):
+        w, h, st = self.cfg[top]
+        st = [s for s in st if s not in (ACTIVATED, SUSPENDED)] \
+            + ([ACTIVATED] if on else []) \
+            + ([SUSPENDED] if not on and SUSPENDED in st else [])
+        arr = struct.pack(f"<{len(st)}I", *st)
+        xs = self.top_x.get(top)
+        out = msg(top, 0, struct.pack("<iiI", w, h, len(arr)) + arr)
+        if xs is not None:
+            serial = 0xff000000 | (now_ms() & 0xfffff) | 0x00f00000
+            while serial in self.fake_serials:
+                serial += 1
+            self.fake_serials.add(serial)
+            out += msg(xs, 0, struct.pack("<I", serial))
+        return out
+
+    def target(self, title=None):
+        tops = [(t, s) for t, s in self.tops.items()
+                if s and s in self.kind and t in self.cfg]
+        if title:
+            tops = [x for x in tops if self.titles.get(x[0]) == title] \
+                or tops
+        for t, s in tops:
+            if s == self.focus:
+                return t, s
+        return tops[-1] if tops else (None, None)
+
+    def windows(self):
+        return [{"title": self.titles.get(t, ""), "focus": s == self.focus}
+                for t, s in self.tops.items() if s and t in self.cfg]
+
+    def _feed_frames(self):
+        """Answers the frame callbacks the compositor is holding back."""
+        t = time.monotonic()
+        late = [cb for cb, at in list(self.frames.items())
+                if cb not in self.faked and t - at >= 1.0 / FAKE_FPS]
+        out = b""
+        for cb in late:
+            self.faked.add(cb)
+            out += msg(cb, 0, struct.pack("<I", now_ms()))
+        if out:
+            self.tell(out)
+
+    def _wait_frames(self, surf, n, cap, fake):
+        """Until the program commits n frames (or cap seconds)."""
+        start = self.ncommit
+        end = time.monotonic() + cap
+        while time.monotonic() < end and not self.dead:
+            with self.lock:
+                if self.ncommit - start >= n:
+                    return True
+                if fake:
+                    self._feed_frames()
+            time.sleep(0.004)
+        return False
+
+    def key(self, code, hold, title=None):
+        with self.lock:
+            top, surf = self.target(title)
+            kbds = [k for k in self.keyboards if k in self.kind]
+            if not kbds or top is None or self.dead:
+                return "none"
+            inj = {"code": code, "kbds": kbds, "down": False, "top": top,
+                   "real": self.focus == surf}
+            fake = not inj["real"]
+            self.inj = inj
+            out = b""
+            if fake:
+                for k in kbds:
+                    out += msg(k, 1, struct.pack("<III", self.serial, surf, 0))
+                    out += msg(k, 4, struct.pack("<IIIII", self.serial,
+                                                 0, 0, 0, 0))
+                out += self._configure(top, True)
+                self.tell(out)
+        try:
+            if fake:
+                # the program sees the focus and draws once before the key
+                self._wait_frames(surf, 1, 0.25, True)
+            with self.lock:
+                out = b""
+                for k in kbds:
+                    out += self._key(k, code, 1)
+                inj["down"] = True
+                self.tell(out)
+            t0 = time.monotonic()
+            # held for 2 frames of the program, never into the key repeat
+            cap = max(0.06, min(0.5, (self.repeat_delay or 600) / 1000 - 0.1))
+            self._wait_frames(surf, 2, cap, fake)
+            left = hold - (time.monotonic() - t0)
+            if left > 0:
+                time.sleep(min(left, cap))
+            with self.lock:
+                out = b""
+                if inj["down"]:
+                    for k in kbds:
+                        out += self._key(k, code, 0)
+                    inj["down"] = False
+                    self.tell(out)
+            if fake and not inj["real"]:
+                self._wait_frames(surf, 1, 0.25, True)
+        finally:
+            with self.lock:
+                out = b""
+                if inj["down"]:
+                    for k in kbds:
+                        out += self._key(k, code, 0)
+                    inj["down"] = False
+                if fake and not inj["real"] and not self.dead:
+                    if top in self.cfg:
+                        out += self._configure(top, False)
+                    for k in kbds:
+                        out += msg(k, 2, struct.pack("<II", self.serial, surf))
+                self.inj = None
+                if out and not self.dead:
+                    try:
+                        self.tell(out)
+                    except OSError:
+                        pass
+        return "real" if inj["real"] and not fake else "fake"
+
+
+class Relay:
+    def __init__(self, listen, ctl, app_id, label=""):
+        self.listen, self.ctl, self.app_id = listen, ctl, app_id
+        self.label = label
+        self.conns = []
+        self.child = None
+        self.keylock = threading.Lock()
+        self.hide = {SECCTX}
+        self.up = upstream_path()
+        self._ctx_keep = []
+        try:
+            self.up = self._security_context()
+        except (OSError, ValueError, struct.error) as e:
+            print(f"wayclick relay: no security context ({e}), "
+                  "hiding the privileged globals", file=sys.stderr, flush=True)
+            self.hide = set(PRIVILEGED)
+        probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            probe.connect(ctl)
+            raise Busy(ctl)              # another relay serves this name
+        except OSError:
+            pass
+        finally:
+            probe.close()
+        for path in (listen, ctl):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        old = os.umask(0o077)
+        try:
+            self.ls = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.ls.bind(listen)
+            self.ls.listen(64)
+            self.cl = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.cl.bind(ctl)
+            self.cl.listen(8)
+        finally:
+            os.umask(old)
+        self.mine = {p: os.stat(p).st_ino for p in (listen, ctl)}
+
+    def _security_context(self):
+        """Opens a listening socket in the compositor through the security
+        context protocol, as flatpak does, and returns its path."""
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(self.up)
+        s.settimeout(5)
+        s.sendall(msg(1, 1, struct.pack("<I", 2)) +     # get_registry -> 2
+                  msg(1, 0, struct.pack("<I", 3)))      # sync -> 3
+        buf, name, ver, done = b"", None, 0, False
+        while not done:
+            data = s.recv(65536)
+            if not data:
+                raise OSError("the compositor closed")
+            buf += data
+            while len(buf) >= 8 and len(buf) >= u32(buf, 4) >> 16:
+                size = u32(buf, 4) >> 16
+                oid, op = u32(buf, 0), u32(buf, 4) & 0xffff
+                if oid == 2 and op == 0:
+                    iface, q = wlstr(buf, 12)
+                    if iface == SECCTX:
+                        name, ver = u32(buf, 8), u32(buf, q)
+                elif oid == 1 and op == 0:
+                    raise OSError("protocol error")
+                elif oid == 3 and op == 0:
+                    done = True
+                buf = buf[size:]
+        if name is None:
+            s.close()
+            raise OSError("the compositor has no " + SECCTX)
+        path = self.listen + ".up"
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        lst = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        lst.bind(path)
+        lst.listen(64)
+        rd, wr = os.pipe()
+        req = (msg(2, 0, struct.pack("<I", name) + pstr(SECCTX)
+                   + struct.pack("<II", 1, 4))           # bind -> 4
+               + msg(4, 1, struct.pack("<I", 5))         # create_listener -> 5
+               + msg(5, 1, pstr("org.flatpak"))
+               + msg(5, 2, pstr(self.app_id))
+               + msg(5, 3, pstr("wayclick-" + os.path.basename(self.listen)))
+               + msg(5, 4)                               # commit
+               + msg(1, 0, struct.pack("<I", 6)))        # sync -> 6
+        # create_listener carries 2 fds: listen_fd, close_fd
+        s.sendmsg([req], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                           struct.pack("<2i", lst.fileno(), rd))])
+        os.close(rd)
+        lst.close()
+        buf, ok = b"", False
+        while not ok:
+            data = s.recv(65536)
+            if not data:
+                raise OSError("the compositor refused the security context")
+            buf += data
+            while len(buf) >= 8 and len(buf) >= u32(buf, 4) >> 16:
+                size = u32(buf, 4) >> 16
+                oid, op = u32(buf, 0), u32(buf, 4) & 0xffff
+                if oid == 1 and op == 0:
+                    raise OSError("the compositor refused the security context")
+                if oid == 6 and op == 0:
+                    ok = True
+                buf = buf[size:]
+        s.settimeout(None)
+        # the context lives while wr is open; s answers nothing else
+        self._ctx_keep = [s, wr]
+        threading.Thread(target=self._drain, args=(s,), daemon=True).start()
+        return path
+
+    @staticmethod
+    def _drain(s):
+        try:
+            while s.recv(65536):
+                pass
+        except OSError:
+            pass
+
+    def accept_loop(self):
+        while True:
+            try:
+                cs, _ = self.ls.accept()
+            except OSError:
+                return
+            ss = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                ss.connect(self.up)
+            except OSError:
+                cs.close()
+                continue
+            c = Conn(self, cs, ss)
+            self.conns = [x for x in self.conns if not x.dead] + [c]
+            threading.Thread(target=c.pump, daemon=True,
+                             args=(cs, ss, c.on_request, False)).start()
+            threading.Thread(target=c.pump, daemon=True,
+                             args=(ss, cs, c.on_event, True)).start()
+
+    def ctl_loop(self):
+        while True:
+            try:
+                s, _ = self.cl.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._ctl_one, args=(s,),
+                             daemon=True).start()
+
+    def _ctl_one(self, s):
+        try:
+            f = s.makefile("rwb", buffering=0)
+            for line in f:
+                try:
+                    req = json.loads(line)
+                except ValueError:
+                    break
+                op = req.get("op")
+                conns = [c for c in self.conns if not c.dead]
+                if op == "hello":
+                    ans = {"ok": True, "pid": os.getpid(), "app": self.app_id,
+                           "label": self.label, "windows":
+                           [w for c in conns for w in c.windows()]}
+                elif op == "key":
+                    code = int(req.get("code", 0))
+                    hold = min(0.5, max(0.0, float(req.get("hold", 0.05))))
+                    title = req.get("title") or None
+                    t0 = time.monotonic()
+                    how = []
+                    with self.keylock:
+                        for c in conns:
+                            if c.windows():
+                                how.append(c.key(code, hold, title))
+                    ans = {"ok": any(h != "none" for h in how), "how": how,
+                           "ms": round((time.monotonic() - t0) * 1000, 1)}
+                else:
+                    ans = {"ok": False, "error": "unknown op"}
+                f.write((json.dumps(ans) + "\n").encode())
+        except (OSError, ValueError):
+            pass
+        finally:
+            s.close()
+
+    def run(self, argv):
+        threading.Thread(target=self.accept_loop, daemon=True).start()
+        threading.Thread(target=self.ctl_loop, daemon=True).start()
+        env = dict(os.environ)
+        env["WAYLAND_DISPLAY"] = self.listen
+        env.pop("WAYLAND_SOCKET", None)
+
+        def stop(sig, _f):
+            if self.child is not None and self.child.poll() is None:
+                try:
+                    self.child.send_signal(sig)
+                except OSError:
+                    pass
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
+        try:
+            self.child = subprocess.Popen(argv, env=env)
+        except OSError as e:
+            print(f"wayclick relay: {e}", file=sys.stderr, flush=True)
+            self.cleanup()
+            return 127
+        while True:
+            try:
+                code = self.child.wait()
+                break
+            except InterruptedError:
+                continue
+        self.cleanup()
+        return code if code >= 0 else 128 - code
+
+    def cleanup(self):
+        """Removes the sockets, only while they are still this relay's."""
+        mine = dict(getattr(self, "mine", {}))
+        mine[self.listen + ".up"] = None
+        for p, ino in mine.items():
+            try:
+                if ino is None or os.stat(p).st_ino == ino:
+                    os.unlink(p)
+            except OSError:
+                pass
+
+
+def main(args):
+    if "--" not in args or args.index("--") != 4 or len(args) < 6:
+        print(__doc__, file=sys.stderr)
+        return 2
+    listen, ctl, app, label = args[:4]
+    try:
+        relay = Relay(listen, ctl, app, label)
+    except Busy:
+        print("wayclick relay: already open: " + ctl, file=sys.stderr)
+        return 75
+    return relay.run(args[5:])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+'''
+RELAY_HOLD_S = 0.05
+
+
+def relay_dir():
+    rt = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+    return os.path.join(rt, "wayclick-relay")
+
+
+def relay_paths(tag):
+    """(socket Wayland, socket de controle) do relay de `tag` (a conta)."""
+    d = relay_dir()
+    return os.path.join(d, tag + ".wl"), os.path.join(d, tag + ".ctl")
+
+
+def relay_script():
+    """O arquivo do relay (escrito quando o código dele muda), ou None. O
+    relay lê o arquivo ao abrir, então apagar um antigo não o derruba."""
+    base = os.path.join(os.environ.get("XDG_DATA_HOME")
+                        or os.path.expanduser("~/.local/share"), "wayclick")
+    digest = hashlib.sha1(WL_RELAY_SRC.encode()).hexdigest()[:10]
+    path = os.path.join(base, f"wlrelay-{digest}.py")
+    if os.path.exists(path):
+        return path
+    try:
+        os.makedirs(base, exist_ok=True)
+        with open(path + ".tmp", "w") as fh:
+            fh.write(WL_RELAY_SRC)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        return None
+    for old in glob.glob(os.path.join(base, "wlrelay-*.py")):
+        if old != path:
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+    return path
+
+
+def relay_python():
+    """O python do relay: o do sistema, que não some com o WayClick (o da
+    AppImage sai do ar quando ela fecha, e o relay vive mais que ela)."""
+    for p in ("/usr/bin/python3", shutil.which("python3")):
+        if p and os.access(p, os.X_OK):
+            return p
+    return sys.executable
+
+
+def relay_argv(tag, label, app=SOBER_APP):
+    """O começo do comando que põe o relay entre o programa e o KWin, ou
+    [] fora de uma sessão Wayland."""
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        return []
+    script = relay_script()
+    if not script:
+        return []
+    try:
+        os.makedirs(relay_dir(), mode=0o700, exist_ok=True)
+    except OSError:
+        return []
+    listen, ctl = relay_paths(tag)
+    return [relay_python(), "-I", script, listen, ctl, app, label, "--"]
+
+
+class RelayClient:
+    """Fala com os relays abertos pelo socket de controle de cada um."""
+
+    @staticmethod
+    def call(ctl, req, timeout=3.0):
+        """A resposta (dict) do relay, ou None se ele não está aberto."""
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        try:
+            s.connect(ctl)
+            s.sendall((json.dumps(req) + "\n").encode())
+            buf = b""
+            while not buf.endswith(b"\n"):
+                part = s.recv(65536)
+                if not part:
+                    break
+                buf += part
+            ans = json.loads(buf)
+            return ans if isinstance(ans, dict) else None
+        except (OSError, ValueError):
+            return None
+        finally:
+            s.close()
+
+    @classmethod
+    def opened(cls, timeout=0.5):
+        """[{tag, ctl, app, label, windows}] dos relays que respondem."""
+        out = []
+        for ctl in sorted(glob.glob(os.path.join(relay_dir(), "*.ctl"))):
+            ans = cls.call(ctl, {"op": "hello"}, timeout)
+            if ans and ans.get("ok"):
+                ans["ctl"] = ctl
+                ans["tag"] = os.path.basename(ctl)[:-len(".ctl")]
+                out.append(ans)
+        return out
+
+    @classmethod
+    def key(cls, ctl, code, hold=RELAY_HOLD_S, title=None):
+        return cls.call(ctl, {"op": "key", "code": int(code), "hold": hold,
+                              "title": title or ""}, timeout=4.0)
+
+
 _HELP_TEXT = {}
 
 
@@ -11389,6 +12195,53 @@ def sober_pasta():
     elif "--no-map-gw" in h:
         argv.append("--no-map-gw")
     return argv + ["--"]
+
+
+def sober_scope_prefix(name):
+    """systemd-run de um escopo próprio (wayclick-sober-<name>-<ms>), ou []
+    sem systemd do usuário."""
+    rt = os.environ.get("XDG_RUNTIME_DIR") or ""
+    if shutil.which("systemd-run") and rt and \
+            os.path.exists(os.path.join(rt, "systemd", "private")):
+        argv = ["systemd-run", "--user", "--scope", "--quiet",
+                "--collect", f"--unit=wayclick-sober-{name}-"
+                f"{int(time.time() * 1000) % 10 ** 10}"]
+        # os argumentos vão como estão (o systemd 254 em diante tem a
+        # opção; os de antes expandem "$$" e "${X}", e o script não usa)
+        if "--expand-environment" in _help_of("systemd-run"):
+            argv.append("--expand-environment=no")
+        return argv
+    return []
+
+
+SOBER_USUAL = "usual"          # o relay do Sober de sempre aberto aqui
+
+
+def sober_usual_open(env=None):
+    """O Sober de sempre (a rede do computador) está aberto, por aqui ou
+    não."""
+    host = netns_of()
+    return any(netns_of(pid) == host
+               for _inst, pid in flatpak_instances(env=env))
+
+
+def sober_usual_launch(env=None, prefix=None):
+    """Abre o Sober de sempre (a pasta e a conta de sempre) atrás do relay,
+    para o Mandar tecla chegar sem foco. Volta o Popen."""
+    relay = relay_argv(SOBER_USUAL, "")
+    if not relay:
+        raise OSError(_("This needs a Wayland session."))
+    log = os.path.join(sober_accounts_dir(), SOBER_USUAL + ".log")
+    os.makedirs(os.path.dirname(log), mode=0o700, exist_ok=True)
+    cmd = (sober_scope_prefix(SOBER_USUAL) if prefix is None
+           else list(prefix)) + relay + ["flatpak", "run", SOBER_APP]
+    with open(log, "wb") as out:
+        p = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL,
+                             stdout=out, stderr=subprocess.STDOUT,
+                             start_new_session=True)
+    threading.Thread(target=p.wait, daemon=True,
+                     name="wayclick-sober-usual").start()
+    return p
 
 
 def sober_accounts_dir():
@@ -11727,18 +12580,7 @@ class SoberAccount:
         """Um escopo do systemd só para ela, quando há systemd do usuário:
         fechar o WayClick, ou o serviço que abriu ele, não leva junto a rede
         da conta, que segue aberta."""
-        rt = os.environ.get("XDG_RUNTIME_DIR") or ""
-        if shutil.which("systemd-run") and rt and \
-                os.path.exists(os.path.join(rt, "systemd", "private")):
-            argv = ["systemd-run", "--user", "--scope", "--quiet",
-                    "--collect", f"--unit=wayclick-sober-{self.id}-"
-                    f"{int(time.time() * 1000) % 10 ** 10}"]
-            # os argumentos vão como estão (o systemd 254 em diante tem a
-            # opção; os de antes expandem "$$" e "${X}", e o script não usa)
-            if "--expand-environment" in _help_of("systemd-run"):
-                argv.append("--expand-environment=no")
-            return argv
-        return []
+        return sober_scope_prefix(self.id)
 
     def apply_fps(self):
         """Põe o limite de FPS da conta nas configurações do Roblox dela,
@@ -11750,9 +12592,12 @@ class SoberAccount:
             self.fps_reset = False
         return False
 
-    def launch(self, argv, env=None, prefix=None, home=None):
+    def launch(self, argv, env=None, prefix=None, home=None, relay=None):
         """Abre o Sober da conta (argv é o flatpak run dele) e volta o
-        Popen. prefix None é o escopo próprio; [] roda direto (a Doca)."""
+        Popen. prefix None é o escopo próprio; [] roda direto (a Doca).
+        relay (padrão: fora da Doca) põe o relay Wayland na frente, para
+        a tecla do Mandar tecla chegar sem foco; ele roda no escopo da
+        conta e vive enquanto ela vive."""
         if self.running():
             # e o "run" da aberta fica: é por ele que ela é achada e fechada
             raise OSError(_("{name} is already open.", name=self.name))
@@ -11762,7 +12607,10 @@ class SoberAccount:
             os.remove(self.run_path())
         except OSError:
             pass
+        if relay is None:
+            relay = prefix is None or bool(prefix)
         cmd = (self.scope_prefix() if prefix is None else list(prefix)) \
+            + (relay_argv(self.id, self.name) if relay else []) \
             + self.command(argv, home)
         with open(self.log_path(), "wb") as out:
             p = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL,
@@ -13100,16 +13948,29 @@ TRANSLATIONS = {
         "◐ Wayland windows get the focus for about a tenth of a second and "
         "give it back. What you type meanwhile is held and arrives right "
         "after, in your window. A window that is covered, minimized or on "
-        "another desktop stays invisible meanwhile. A program opened in X11 "
-        "mode (⌨) takes the key with no focus at all: SDL_VIDEODRIVER=x11, "
-        "GDK_BACKEND=x11 or QT_QPA_PLATFORM=xcb.":
+        "another desktop stays invisible meanwhile. Sober opened from the "
+        "Sober accounts page (◉) and a program opened in X11 mode (⌨) take "
+        "the key with no focus at all: SDL_VIDEODRIVER=x11, GDK_BACKEND=x11 "
+        "or QT_QPA_PLATFORM=xcb.":
             "◐ Janelas Wayland recebem o foco por cerca de um décimo de "
             "segundo e devolvem. O que você digita no meio fica guardado e "
             "chega logo depois, na sua janela. Uma janela coberta, "
             "minimizada ou em outra área de trabalho continua invisível "
-            "nesse meio tempo. Um programa aberto em modo X11 (⌨) recebe a "
-            "tecla sem foco nenhum: SDL_VIDEODRIVER=x11, GDK_BACKEND=x11 ou "
+            "nesse meio tempo. O Sober aberto pela página Contas do Sober "
+            "(◉) e um programa aberto em modo X11 (⌨) recebem a tecla sem "
+            "foco nenhum: SDL_VIDEODRIVER=x11, GDK_BACKEND=x11 ou "
             "QT_QPA_PLATFORM=xcb.",
+        "◉ Windows opened by WayClick (Sober accounts, or the usual Sober "
+        "opened from there) get the key with no focus at all, even "
+        "minimized: nothing changes on your desktop.":
+            "◉ Janelas abertas pelo WayClick (contas do Sober, ou o Sober de "
+            "sempre aberto por lá) recebem a tecla sem foco nenhum, mesmo "
+            "minimizadas: nada muda no seu desktop.",
+        "Opened by WayClick: the key goes straight to it, with no focus at "
+        "all, even minimized. Your desktop sees nothing.":
+            "Aberta pelo WayClick: a tecla vai direto para ela, sem foco "
+            "nenhum, mesmo minimizada. O seu desktop não vê nada.",
+        "The window is not ready yet.": "A janela ainda não está pronta.",
         "The window is closed.": "A janela está fechada.",
         "X11 did not take the key.": "O X11 não aceitou a tecla.",
         "KWin is not answering.": "O KWin não está respondendo.",
@@ -14585,6 +15446,23 @@ TRANSLATIONS = {
         "{name} (open)": "{name} (aberta)",
         "{n} accounts at most.": "No máximo {n} contas.",
         "{name} is already open.": "{name} já está aberta.",
+        "Open my usual Sober": "Abrir o meu Sober de sempre",
+        "Opens the Sober you always use (same Roblox account, same data) "
+        "through WayClick, so Send key to a window reaches it with no focus, "
+        "even minimized.":
+            "Abre o Sober que você sempre usa (a mesma conta do Roblox, os "
+            "mesmos dados) pelo WayClick, para o Mandar tecla chegar nele "
+            "sem foco, mesmo minimizado.",
+        "Your usual Sober is already open. Close it, then open it here.":
+            "O seu Sober de sempre já está aberto. Feche e abra por aqui.",
+        "Sober did not open: {why}": "O Sober não abriu: {why}",
+        "This needs a Wayland session.": "Isto precisa de uma sessão Wayland.",
+        "Opening your usual Sober… In the Window page it gets the key with "
+        "no focus (◉). Join games from inside Sober: a link from the browser "
+        "cannot reach a Sober that is already open.":
+            "Abrindo o seu Sober de sempre… Na página Janela ele recebe a "
+            "tecla sem foco (◉). Entre nos jogos por dentro do Sober: um "
+            "link do navegador não chega a um Sober que já está aberto.",
         "Sober did not open in {name}: {why}":
             "O Sober não abriu em {name}: {why}",
         "exit code {n}": "código de saída {n}",
@@ -19415,6 +20293,10 @@ class SoberPage(QWidget):
         self.b_open.clicked.connect(self.open_selected)
         self.b_close = QPushButton()
         self.b_close.clicked.connect(self.close_selected)
+        # o Sober de sempre, aberto atrás do relay (tecla sem foco)
+        self.b_usual = QPushButton()
+        self.b_usual.clicked.connect(self.open_usual)
+        self.usual_proc = None
         # o limite de FPS da conta escolhida (o Roblox lê ao abrir)
         self.fps_label = QLabel()
         self.fps = QComboBox()
@@ -19435,6 +20317,7 @@ class SoberPage(QWidget):
         for b in (self.b_open, self.b_close):
             run.addWidget(b)
         run.addStretch()
+        run.addWidget(self.b_usual)
         fps_row = QHBoxLayout()
         fps_row.addWidget(self.fps_label)
         fps_row.addWidget(self.fps)
@@ -19712,6 +20595,33 @@ class SoberPage(QWidget):
         QTimer.singleShot(300, self.refresh)
         return True
 
+    def open_usual(self):
+        """O Sober de sempre, pelo WayClick: a mesma conta e a mesma pasta,
+        com o relay na frente."""
+        why = ""
+        if not shutil.which("flatpak"):
+            why = _("Sober accounts need Flatpak, with Sober from Flathub.")
+        elif not sober_installed():
+            why = _("Sober is not installed. Install it from Flathub "
+                    "(org.vinegarhq.Sober) and open it once.")
+        elif sober_usual_open(self.env):
+            why = _("Your usual Sober is already open. Close it, then open "
+                    "it here.")
+        if why:
+            self._say(why, True)
+            return False
+        try:
+            self.usual_proc = sober_usual_launch(self.sober_env(),
+                                                 self.prefix)
+        except OSError as e:
+            self._say(_("Sober did not open: {why}", why=e), True)
+            return False
+        self._say(_("Opening your usual Sober… In the Window page it gets "
+                    "the key with no focus (◉). Join games from inside "
+                    "Sober: a link from the browser cannot reach a Sober "
+                    "that is already open."))
+        return True
+
     def close_selected(self):
         acc = self.selected()
         if acc is None or not acc.running():
@@ -19735,6 +20645,11 @@ class SoberPage(QWidget):
         self.b_close.setText(_("Close"))
         self.b_open.setToolTip(_("Open the Sober of this account on the "
                                  "desktop"))
+        self.b_usual.setText(_("Open my usual Sober"))
+        self.b_usual.setToolTip(_(
+            "Opens the Sober you always use (same Roblox account, same "
+            "data) through WayClick, so Send key to a window reaches it "
+            "with no focus, even minimized."))
         self.fps_label.setText(_("Frame rate limit:"))
         tip = _("The Maximum Frame Rate of Roblox for this account, set "
                 "before Sober opens. A low limit on alt accounts leaves the "
@@ -21629,10 +22544,23 @@ class App(QWidget):
         titles = {}
         items = []
         me = os.getpid()
+        # as janelas abertas pelo WayClick, pelo título que o relay dá
+        relays = {}
+        for r in RelayClient.opened():
+            for rw in r.get("windows") or []:
+                relays[(str(r.get("app") or ""), rw.get("title", ""))] = r
         for w in wins:
             if w.get("pid") == me:
                 continue                # o próprio WayClick
             cls = str(w.get("cls") or "")
+            r = relays.get((cls, str(w.get("title") or "")))
+            if r is not None:
+                d = {"id": w["id"], "cls": cls,
+                     "title": str(w.get("title") or ""), "xid": None,
+                     "where": "desk", "relay": r["ctl"], "acc": r["tag"]}
+                items.append((app_icon(cls), WAY_MARK["relay"] + " "
+                              + d["title"][:36] + "  —  " + cls, d))
+                continue
             same = [xid for xid, pid, xc in xs if xc.lower() == cls.lower()
                     and (not pid or not w.get("pid") or pid == w["pid"])]
             if len(same) > 1:
@@ -21673,7 +22601,7 @@ class App(QWidget):
         strong, taken = {}, set()
         for row in self.win_rows:
             i, rule = row.match(items)
-            if rule in ("id", "exact"):
+            if rule in ("id", "acc", "exact"):
                 strong[row] = i
                 taken.add(items[i][2]["id"])
         for row in self.win_rows:
@@ -21697,13 +22625,19 @@ class App(QWidget):
             return
         ways = {target_way(r.data()) for r in self.win_rows if r.data()}
         text = ""
+        if "relay" in ways and "focus" not in ways:
+            text = _("◉ Windows opened by WayClick (Sober accounts, or the "
+                     "usual Sober opened from there) get the key with no "
+                     "focus at all, even minimized: nothing changes on your "
+                     "desktop.")
         if "focus" in ways:
             text = _("◐ Wayland windows get the focus for about a tenth of a "
                      "second and give it back. What you type meanwhile is "
                      "held and arrives right after, in your window. A window "
                      "that is covered, minimized or on another desktop stays "
-                     "invisible meanwhile. A program opened in X11 mode "
-                     "(⌨) takes the key with no focus at all: "
+                     "invisible meanwhile. Sober opened from the Sober "
+                     "accounts page (◉) and a program opened in X11 mode "
+                     "(⌨) take the key with no focus at all: "
                      "SDL_VIDEODRIVER=x11, GDK_BACKEND=x11 or "
                      "QT_QPA_PLATFORM=xcb.")
         self._set_win_warn(text)
@@ -21732,6 +22666,8 @@ class App(QWidget):
                  "cls": d.get("cls", ""), "title": d.get("title", ""),
                  "code": row.catcher.code, "key": row.catcher.name,
                  "every": max(0.1, row.every.value())}
+            if way == "relay":
+                t["relay"] = d["relay"]
             if way == "x11":
                 x = self._ensure_xinject()
                 t["xid"] = d["xid"]
