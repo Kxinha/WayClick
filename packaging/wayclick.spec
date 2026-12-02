@@ -6,7 +6,7 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.15.0
+Version:        1.16.0
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
@@ -77,6 +77,13 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Tue Dec 01 2026 gabrielmf1998 <noreply@github.com> - 1.16.0-1
+- Send key to a window: windows WayClick opened itself (Sober accounts, and
+  the usual Sober opened with the new Open my usual Sober button) take keys
+  with no focus change, even minimized, through a small Wayland relay that
+  keeps the Flatpak sandbox (marked with a filled circle on the Window page).
+- Sober accounts: each window title carries the account name, and a saved
+  row finds the same account again after it reopens.
 * Tue Dec 01 2026 gabrielmf1998 <noreply@github.com> - 1.15.0-1
 - Sober accounts: a frame rate limit per account (5 to 240 FPS, or the
   Roblox menu), written as the Roblox FramerateCap before the account opens,

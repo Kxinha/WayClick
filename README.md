@@ -55,9 +55,10 @@ running as root.
   plays at the same time as the first, on the desktop or in the Dock, each
   with its own frame rate limit (alts at 30 or 10 FPS, the main at 120)
 - **Send key to a window** feeds a list of up to 8 windows each its own key
-  and interval; X11 and Dock windows get it with no focus change, even
-  minimized, and Wayland windows get it in a borrowed instant of about 0.1 s
-  that holds your typing and keeps hidden windows hidden
+  and interval; Sober accounts (and your usual Sober, when WayClick opens it),
+  X11 and Dock windows get it with no focus change, even minimized, and other
+  Wayland windows get it in a borrowed instant of about 0.1 s that holds your
+  typing and keeps hidden windows hidden
 - **Anti-AFK** — nudges the pointer and puts it back, with zero drift
 - **Update check** — tells you a new release is out, from GitHub or GitLab,
   without you going to look
@@ -745,7 +746,12 @@ Roblox. **Close** closes that account only, **Rename…** renames it, and
 settings and the downloads), while the Roblox account itself stays as it is.
 There can be up to four accounts. An account that was open before WayClick
 started shows as open, and quitting WayClick leaves the open accounts
-running. On the Dock page, **Account** opens one of them in the Dock.
+running. On the Dock page, **Account** opens one of them in the Dock. Each
+account window is titled with the account name (`Sober — Alt`), and on the
+Window page it takes keys with no focus change, even minimized
+([◉](#-windows-wayclick-opened)). **Open my usual Sober** opens your usual
+Sober (its own folder and sign-in, as always) the same way, so it can take
+keys like the accounts do.
 
 **Frame rate limit** caps the FPS of the selected account, from 5 to 240, so
 your main Sober can run at 120 while the alts sit at 30 or 10 and leave the
@@ -891,6 +897,7 @@ The marker in front of each window says how the key gets there:
 
 | | |
 |---|---|
+| **◉** | A window WayClick opened itself: a [Sober account](#sober-accounts), or your usual Sober opened with **Open my usual Sober**. The key goes straight into that program; the desktop never knows, your focus is never touched, and it works **even minimized**. |
 | **⌨** | X11 window (Xwayland). The key is addressed to that window: your focus is never touched, and it works **even minimized**. |
 | **◐** | Pure Wayland window. Wayland has no way to address a key to a window, so WayClick lends it the focus for about 0.1 s, sends the key and gives the focus back. |
 | **▣** | A window in the Dock. The key goes through the Dock's own KWin, so the focus on your desktop never moves at all. |
@@ -931,7 +938,55 @@ inactive for about 0.1 s, a little longer when several rows are due at once.
 A game that only reads keys while it has the focus gets them anyway, since for
 that instant it does have the focus.
 
-To skip the borrowed focus altogether, open the game in the Dock (▣), or
+#### ◉ Windows WayClick opened
+
+Wayland gives keys only to the focused window, but a program WayClick starts
+itself can be reached another way. WayClick puts a small relay between that
+program and KWin: every Wayland message passes through it untouched, and when
+a key is due the relay tells that program alone that it has the keyboard, that
+its window is active, presses the key until the program has drawn two frames
+with it, lets it go and takes the keyboard back. KWin, the task bar and your
+window never see any of it, so nothing blinks, your typing is not held, and a
+minimized window stays minimized. A program that waits for the compositor
+before drawing (a minimized window gets no frame callbacks) is answered by the
+relay at 25 frames a second for that moment only.
+
+- **Sober accounts get it by themselves.** Each account opens behind its own
+  relay, and its window title gets the account name, `Sober — Alt`, so the
+  copies are told apart in the task bar and the row finds the same account
+  again after it is closed and opened, whatever KWin calls it.
+- **Your usual Sober** gets it when you open it from the Sober accounts page
+  with **Open my usual Sober**. A Sober opened by a browser link or by the
+  menu is not behind a relay, so it stays ◐.
+- **Same sandbox.** Flatpak normally opens its own connection to KWin with a
+  security context, which would go around the relay. The relay hides that
+  from the program and opens a security context itself, with the same app id,
+  so KWin still treats it as sandboxed: the program sees the same globals a
+  Flatpak sandbox sees (no `fake_input`, no window management, no screen
+  capture, no clipboard manager), checked against KWin in the test.
+- **The relay is small.** One Python process per window opened (standard
+  library only), the program's exit code comes back through it, closing it
+  closes the program, and its sockets in `$XDG_RUNTIME_DIR/wayclick-relay`
+  are removed when it ends.
+
+Measured in a nested KWin (`tests/t_relay_kwin.py`), with a probe window
+minimized behind the relay and a typist on the user window the whole time:
+
+| What | Result |
+|---|---|
+| Keys into the minimized window | 5 of 5, each pressed and released once, no auto repeat |
+| Active window and minimized state seen by KWin during the keys | unchanged in 32 of 32 samples |
+| Keys typed in the user window at the same time | 63 of 63, in order, none in the probe |
+| Key with the real focus on the window | arrives once (no second copy) |
+| Globals the program sees, out of the 7 KWin keeps from sandboxes | 0 |
+
+An honest caveat: these tests prove the key reaches the program the way a
+real key would, with the window active as far as the program can tell, but
+not what Roblox does with it in game, since that needs a signed in account.
+If a game ignores keys that arrive while it is minimized, it will ignore
+these too.
+
+To skip the borrowed focus for other programs, open the game in the Dock (▣), or
 reopen the program as an X11 client, which usually takes one environment
 variable:
 
@@ -943,7 +998,8 @@ flatpak run --env=SDL_VIDEODRIVER=x11 org.example.App
 ```
 
 Then it shows up as ⌨ and takes the key directly. Sober (Roblox) is Wayland
-only, so it is ◐ on the desktop or ▣ in the Dock. Two honest caveats: an app
+only, so it is ◉ when WayClick opened it, otherwise ◐ on the desktop or ▣ in
+the Dock. Two honest caveats: an app
 that reads raw input may ignore synthetic X11 events, and this is keyboard
 only, since clicks follow the cursor rather than the focus, so aiming them at
 a window would mean moving your pointer.
@@ -1024,6 +1080,11 @@ to address a surface; KWin's `fake_input`, the only injection protocol it
 implements, has no surface argument either. X11 is the opposite: `XSendEvent`
 carries a destination window and the client handles it while unfocused and
 unmapped, which is why the ⌨ path works and the ◐ one has to borrow focus.
+The ◉ path works around Wayland from the other side: a program WayClick
+starts connects to a relay instead of KWin, and the relay can speak for the
+compositor to that one program (`wl_keyboard.enter`, an `xdg_toplevel`
+configure with `activated`, the key, `leave`), keeping serials and frame
+callbacks consistent with what KWin sends.
 WayClick reads the window list from KWin scripting (the only thing that sees
 Wayland windows) and the X11 ids straight from `_NET_CLIENT_LIST` through
 libX11.
@@ -1200,6 +1261,7 @@ python3 tests/t_winsend_ui.py                       # the Window tab: rows, savi
 sg input -c "python3 tests/t_sounds_ui.py"          # the sounds: each WAV, Sound volume, F8 with a delay (arm, tick, tick, go, off)
 python3 tests/t_sounds_kwin.py                      # the F8 sounds recorded from the output of a box with Notification Sounds muted
 python3 tests/t_winsend_kwin.py                     # Send key to a window in a nested KWin with Xwayland: games, KWrite, Dock, a typist
+python3 tests/t_relay_kwin.py                       # ◉ the relay in a nested KWin: sandbox globals, keys into a minimized window, a typist
 ```
 
 `t_screen_portal.py` runs the real `xdg-desktop-portal` inside `bwrap` with

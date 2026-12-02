@@ -419,13 +419,117 @@ check("Stop stops the sender and lets go of the keyboard guard",
       w2.win_sender is None and w2.win_guard is None
       and w2.win_rows[0].state.text() == "")
 
+# ◉ uma janela aberta pelo WayClick (atrás do relay): um relay de mentira,
+# só o socket de controle, numa pasta do teste
+import socket as _socket, tempfile as _tempfile             # noqa: E402
+RDIR = _tempfile.mkdtemp(prefix="wctest-relay-")
+a.relay_dir = lambda: RDIR
+GOT = []
+
+
+def fake_relay(tag, title, served):
+    srv = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+    srv.bind(os.path.join(RDIR, tag + ".ctl"))
+    srv.listen(8)
+
+    def loop():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            f = c.makefile("rwb", buffering=0)
+            for line in f:
+                req = json.loads(line)
+                if req["op"] == "hello":
+                    ans = {"ok": True, "pid": 1, "app": "org.vinegarhq.Sober",
+                           "label": tag, "windows": [{"title": title,
+                                                      "focus": False}]}
+                else:
+                    served.append((tag, req["code"], req["title"]))
+                    ans = {"ok": True, "how": ["fake"], "ms": 70.0}
+                f.write((json.dumps(ans) + "\n").encode())
+            c.close()
+    threading.Thread(target=loop, daemon=True).start()
+    return srv
+
+
+srv_a = fake_relay("acc0001a", "Sober — Alt", GOT)
+opened = a.RelayClient.opened()
+check("RelayClient lists the relays that answer, by account",
+      [(r["tag"], r["windows"][0]["title"]) for r in opened]
+      == [("acc0001a", "Sober — Alt")], str(opened))
+br7 = FakeBridge({}, [{"id": "s9", "cls": "org.vinegarhq.Sober",
+                       "title": "Sober — Alt", "pid": 0, "active": False},
+                      {"id": "s1", "cls": "org.vinegarhq.Sober",
+                       "title": "Sober", "pid": 0, "active": False}])
+w2.bridge = br7
+w2.refresh_windows()
+labels = [lbl for _i, lbl, _d in w2._win_items]
+rel = [d for _i, _l, d in w2._win_items if d.get("relay")]
+check("the account window shows up as ◉, with its relay, the usual one "
+      "stays ◐", any(lbl.startswith("◉ Sober — Alt") for lbl in labels)
+      and any(lbl.startswith("◐ Sober  —") for lbl in labels)
+      and len(rel) == 1 and rel[0]["acc"] == "acc0001a"
+      and rel[0]["relay"].endswith("acc0001a.ctl"), str(labels))
+rr = w2.win_rows[0]
+rr.win.setCurrentIndex(next(i for i, (_ic, _l, d) in enumerate(w2._win_items)
+                            if d.get("acc")))
+rr.catcher.set_key(SPACE, "Space")
+rr.every.setValue(0.3)
+check("the row marks it ◉ and the note says no focus at all",
+      rr.mark == "◉" and w2.win_warn.text().startswith("◉"),
+      rr.mark + " " + w2.win_warn.text()[:40])
+check("it is saved with the account, so it is found again when the "
+      "account opens again", rr.spec().get("acc") == "acc0001a",
+      json.dumps(rr.spec()))
+# a conta reabriu: outro id do KWin, e o Sober de sempre (◐) ocupa o id velho
+w2.bridge = FakeBridge({}, [{"id": "s1", "cls": "org.vinegarhq.Sober",
+                             "title": "Sober", "pid": 0,
+                             "active": False},
+                            {"id": "s7", "cls": "org.vinegarhq.Sober",
+                             "title": "Sober — Alt", "pid": 0,
+                             "active": False}])
+w2.refresh_windows()
+picked = rr.data() or {}
+check("found again by the account, with a new KWin id",
+      picked.get("acc") == "acc0001a" and picked.get("relay")
+      and picked.get("id") == "s7",
+      json.dumps(picked))
+tg7 = w2._win_targets()
+check("the sender target goes through the relay",
+      tg7 and tg7[0]["kind"] == "relay"
+      and tg7[0]["relay"].endswith("acc0001a.ctl"), str(tg7))
+w2.target_box.setChecked(True)
+w2.set_running(True)
+pump(1.3)
+check("Start sends through the relay: no virtual keyboard tap, no keyboard "
+      "guard, the count on the row",
+      len(GOT) >= 3 and all(g == ("acc0001a", SPACE, "Sober — Alt")
+                            for g in GOT)
+      and w2.win_guard is None and rr.state.text().startswith("×"),
+      f"{GOT[:3]} {rr.state.text()}")
+w2.set_running(False)
+pump(0.3)
+srv_a.close()
+os.remove(os.path.join(RDIR, "acc0001a.ctl"))
+t_gone = {"row": 0, "kind": "relay", "id": "", "cls": "x", "title": "x",
+          "code": SPACE, "every": 1.0,
+          "relay": os.path.join(RDIR, "acc0001a.ctl")}
+a.WindowSender([t_gone])._relay(t_gone)
+check("a relay that is gone (the account closed) shows The window is "
+      "closed", t_gone["error"] == "The window is closed."
+      and t_gone["hits"] == 0, t_gone["error"])
+
 w2._set_language("pt_BR")
 check("Portuguese", w2.win_add.text() == "+ Adicionar janela"
       and w2.win_rows[0].minus.toolTip() == "Tirar esta janela"
-      and w2.win_warn.text().startswith("◐ Janelas Wayland"),
-      w2.win_add.text())
+      and w2.win_warn.text().startswith("◉ Janelas abertas pelo WayClick"),
+      w2.win_warn.text()[:40])
 w2._set_language("en_US")
 for x in (w, w2):
     x.cleanup()
 kbd.close()
+import shutil as _shutil                                    # noqa: E402
+_shutil.rmtree(RDIR, ignore_errors=True)
 sys.exit(h.finish())

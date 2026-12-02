@@ -56,10 +56,11 @@ compositor e sem nada rodando como root.
   conta joga ao mesmo tempo que a primeira, na área de trabalho ou na Doca,
   cada uma com seu limite de FPS (alts em 30 ou 10, a principal em 120)
 - **Mandar tecla para uma janela** alimenta uma lista de até 8 janelas, cada
-  uma com sua tecla e intervalo; janelas X11 e da Doca recebem sem mexer no
-  foco, mesmo minimizadas, e janelas Wayland recebem num instante de foco
-  emprestado de cerca de 0,1 s que guarda sua digitação e mantém escondida a
-  janela escondida
+  uma com sua tecla e intervalo; as contas do Sober (e o seu Sober de
+  sempre, quando o WayClick abre), janelas X11 e da Doca recebem sem mexer no
+  foco, mesmo minimizadas, e as outras janelas Wayland recebem num instante
+  de foco emprestado de cerca de 0,1 s que guarda sua digitação e mantém
+  escondida a janela escondida
 - **Anti-AFK** — mexe o ponteiro e devolve, com deriva zero
 - **Aviso de atualização** — avisa que saiu release nova, do GitHub ou do
   GitLab, sem você ir olhar
@@ -757,7 +758,12 @@ nome, e **Remover…** apaga os dados do Sober dela neste computador (o login
 do Roblox, as configurações e os downloads), enquanto a conta do Roblox em si
 fica como está. Dá para ter até quatro contas. Uma conta que já estava aberta
 antes de o WayClick abrir aparece aberta, e sair do WayClick deixa as contas
-abertas rodando. Na página Doca, **Conta** abre uma delas na Doca.
+abertas rodando. Na página Doca, **Conta** abre uma delas na Doca. A janela
+de cada conta leva o nome da conta no título (`Sober — Alt`), e na página
+Janela recebe teclas sem mexer no foco, mesmo minimizada
+([◉](#-janelas-que-o-wayclick-abriu)). **Abrir o meu Sober de sempre** abre o
+seu Sober de sempre (a pasta e o login dele, como sempre) do mesmo jeito, para
+ele receber teclas como as contas.
 
 **Limite de FPS** limita os quadros por segundo da conta escolhida, de 5 a
 240, para o seu Sober principal rodar a 120 enquanto as alts ficam em 30 ou
@@ -909,6 +915,7 @@ A marca na frente de cada janela diz como a tecla chega:
 
 | | |
 |---|---|
+| **◉** | Uma janela que o próprio WayClick abriu: uma [conta do Sober](#contas-do-sober), ou o seu Sober de sempre aberto com **Abrir o meu Sober de sempre**. A tecla vai direto para aquele programa; a área de trabalho nem fica sabendo, seu foco nunca é tocado, e funciona **mesmo minimizada**. |
 | **⌨** | Janela X11 (Xwayland). A tecla é endereçada àquela janela: seu foco nunca é tocado, e funciona **mesmo minimizada**. |
 | **◐** | Janela Wayland pura. O Wayland não tem como endereçar tecla a uma janela, então o WayClick empresta o foco a ela por cerca de 0,1 s, manda a tecla e devolve o foco. |
 | **▣** | Janela na Doca. A tecla vai pelo KWin da própria Doca, então o foco da sua área de trabalho não mexe nunca. |
@@ -952,7 +959,58 @@ como inativa por cerca de 0,1 s, um pouco mais quando várias linhas estão na
 hora juntas. Um jogo que só lê teclas quando está em foco recebe mesmo assim,
 porque naquele instante ele está em foco.
 
-Para não emprestar foco nenhum, abra o jogo na Doca (▣), ou reabra o
+#### ◉ Janelas que o WayClick abriu
+
+O Wayland só dá tecla para a janela com foco, mas um programa que o próprio
+WayClick abre pode ser alcançado por outro caminho. O WayClick põe um relay
+pequeno entre esse programa e o KWin: toda mensagem Wayland passa por ele sem
+mudar, e na hora da tecla o relay diz só para aquele programa que ele está
+com o teclado e com a janela ativa, aperta a tecla até o programa desenhar
+dois quadros com ela, solta e tira o teclado de volta. O KWin, a barra de
+tarefas e a sua janela não veem nada disso, então nada pisca, sua digitação
+nem é segurada, e a janela minimizada continua minimizada. Um programa que
+espera o compositor para desenhar (janela minimizada não ganha frame
+callback) é respondido pelo relay a 25 quadros por segundo só naquele
+instante.
+
+- **As contas do Sober já vêm assim.** Cada conta abre atrás do relay dela, e
+  o título da janela ganha o nome da conta, `Sober — Alt`, para as cópias se
+  distinguirem na barra de tarefas e a linha achar a mesma conta de novo
+  depois de fechada e aberta, seja qual for o nome que o KWin der.
+- **O seu Sober de sempre** fica assim quando você abre pela página Contas do
+  Sober com **Abrir o meu Sober de sempre**. Um Sober aberto por link do
+  navegador ou pelo menu não está atrás de relay, então continua ◐.
+- **O mesmo sandbox.** O Flatpak normalmente abre a própria conexão com o
+  KWin com um security context, o que passaria por fora do relay. O relay
+  esconde isso do programa e abre ele mesmo um security context, com o mesmo
+  app id, então o KWin continua tratando o programa como sandbox: ele vê os
+  mesmos globais que um sandbox do Flatpak vê (sem `fake_input`, sem gerência
+  de janelas, sem captura de tela, sem gerente de área de transferência),
+  conferido contra o KWin no teste.
+- **O relay é pequeno.** Um processo Python por janela aberta (só biblioteca
+  padrão), o código de saída do programa volta por ele, fechar o relay fecha
+  o programa, e os sockets dele em `$XDG_RUNTIME_DIR/wayclick-relay` somem
+  quando ele termina.
+
+Medido num KWin aninhado (`tests/t_relay_kwin.py`), com uma janela de prova
+minimizada atrás do relay e alguém digitando na janela do usuário o tempo
+todo:
+
+| O quê | Resultado |
+|---|---|
+| Teclas na janela minimizada | 5 de 5, cada uma apertada e solta uma vez, sem repetição |
+| Janela ativa e minimizada vistas pelo KWin durante as teclas | sem mudança em 32 de 32 amostras |
+| Teclas digitadas na janela do usuário ao mesmo tempo | 63 de 63, na ordem, nenhuma na de prova |
+| Tecla com o foco de verdade na janela | chega uma vez (sem cópia) |
+| Globais que o programa vê, dos 7 que o KWin esconde de sandbox | 0 |
+
+Um porém honesto: esses testes provam que a tecla chega ao programa como uma
+tecla de verdade chegaria, com a janela ativa até onde o programa sabe, mas
+não o que o Roblox faz com ela dentro do jogo, que precisa de uma conta
+logada. Se um jogo ignora tecla com a janela minimizada, vai ignorar estas
+também.
+
+Para não emprestar foco a outros programas, abra o jogo na Doca (▣), ou reabra o
 programa como cliente X11, o que normalmente é uma variável de ambiente:
 
 ```bash
@@ -963,7 +1021,8 @@ flatpak run --env=SDL_VIDEODRIVER=x11 org.exemplo.App
 ```
 
 Aí ele passa a aparecer como ⌨ e recebe a tecla direto. O Sober (Roblox) é só
-Wayland, então é ◐ na área de trabalho ou ▣ na Doca. Dois poréns honestos:
+Wayland, então é ◉ quando o WayClick abriu, senão ◐ na área de trabalho ou ▣
+na Doca. Dois poréns honestos:
 programa que lê input raw pode ignorar evento sintético do X11, e isto vale só
 para teclado, porque clique segue o cursor e não o foco, então mirar clique
 numa janela exigiria mover seu ponteiro.
@@ -1046,7 +1105,11 @@ como endereçar uma surface; o `fake_input` do KWin, único protocolo de injeç�
 que ele implementa, também não tem argumento de surface. O X11 é o oposto: o
 `XSendEvent` carrega a janela de destino e o cliente processa mesmo sem foco e
 sem estar mapeado — por isso o caminho ⌨ funciona e o ◐ precisa pedir foco
-emprestado. O WayClick lê a lista de janelas pelo scripting do KWin (única coisa
+emprestado. O caminho ◉ contorna o Wayland pelo outro lado: um programa que o
+WayClick abre se conecta a um relay em vez do KWin, e o relay pode falar pelo
+compositor só com aquele programa (`wl_keyboard.enter`, um configure do
+`xdg_toplevel` com `activated`, a tecla, `leave`), mantendo serials e frame
+callbacks coerentes com o que o KWin manda. O WayClick lê a lista de janelas pelo scripting do KWin (única coisa
 que enxerga janela Wayland) e os ids X11 direto do `_NET_CLIENT_LIST` via libX11.
 
 **Modo segurar** — esse precisa de um truque. O compositor agrega o estado dos
@@ -1224,6 +1287,7 @@ python3 tests/t_winsend_ui.py                       # a aba Janela: linhas, salv
 sg input -c "python3 tests/t_sounds_ui.py"          # os sons: cada WAV, Volume dos sons, F8 com atraso (armar, tique, tique, começar, desligar)
 python3 tests/t_sounds_kwin.py                      # os sons do F8 gravados na saída de uma caixa com os sons de notificação mudos
 python3 tests/t_winsend_kwin.py                     # Mandar tecla para uma janela num KWin aninhado com Xwayland: jogos, KWrite, Doca, alguém digitando
+python3 tests/t_relay_kwin.py                       # ◉ o relay num KWin aninhado: globais do sandbox, teclas numa janela minimizada, alguém digitando
 ```
 
 O `t_screen_portal.py` roda o `xdg-desktop-portal` de verdade dentro do `bwrap`,

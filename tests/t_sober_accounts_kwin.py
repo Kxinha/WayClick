@@ -34,6 +34,12 @@ import t_sober_kwin as S          # noqa: E402
 sys.path.insert(0, os.path.dirname(HERE))
 import wayclick as a              # noqa: E402
 
+# os relays das contas numa pasta do teste, longe dos do WayClick de quem
+# roda; e sempre ligados (o relay fala com o KWin da caixa)
+RDIR = os.path.join(BASE, "relays")
+a.relay_dir = lambda: RDIR
+os.environ.setdefault("WAYLAND_DISPLAY", "wctest-forced")
+
 APP = a.SOBER_APP
 HOSTNET = os.readlink("/proc/self/ns/net")
 HOSTTIME = os.readlink("/proc/self/ns/time")
@@ -297,6 +303,36 @@ def main():
                 time.sleep(0.5)
             check("two Sober windows in the same KWin", len(wins) >= 2,
                   json.dumps([w["caption"] for w in wins]))
+            # ◉ o relay: o nome da conta no título, e a tecla na A
+            # minimizada sem o foco sair da B
+            caps = sorted(w["caption"] for w in wins)
+            check("each account window has the account name in its title",
+                  "Sober — A" in caps and "Sober — B" in caps, str(caps))
+            rel = {r["tag"]: [w["title"] for w in r["windows"]]
+                   for r in a.RelayClient.opened()}
+            check("WayClick finds each account behind its own relay",
+                  rel.get(A.id) == ["Sober — A"]
+                  and rel.get(B.id) == ["Sober — B"], json.dumps(rel))
+            b.kwin.window_js("Sober — A", "w.minimized = true; report({});")
+            b.kwin.window_js("Sober — B", "workspace.activeWindow = w; "
+                             "report({});")
+            time.sleep(1.0)
+
+            def state():
+                d = {w["caption"]: w for w in sober_windows()}
+                return (d.get("Sober — B", {}).get("active"),
+                        d.get("Sober — A", {}).get("minimized"))
+            before = state()
+            ans = []
+            for _ in range(3):
+                ans.append(a.RelayClient.key(
+                    os.path.join(RDIR, A.id + ".ctl"), 57, a.RELAY_HOLD_S,
+                    "Sober — A"))
+                time.sleep(0.5)
+            check("a key goes to A minimized without the focus (B keeps it)",
+                  before == (True, True) and state() == (True, True)
+                  and [x and x.get("how") for x in ans] == [["fake"]] * 3,
+                  f"{before} {state()} {ans}")
             try:
                 _m, rgb = b.kwin.screenshot()
                 kn.save_png(rgb, os.path.join(BASE, "two.png"))
