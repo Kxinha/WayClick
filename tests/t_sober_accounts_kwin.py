@@ -5,7 +5,10 @@ de tempo a segunda caía em 1 a 3 minutos), fechar uma sem
 a outra, um segundo Sober dentro da conta aberta (que para em "An instance
 of Sober is already running": o Sober só recebe um link ao abrir, e por isso
 a Doca não manda link para uma conta aberta) e uma conta vazia, que mostra a
-primeira tela do Sober.
+primeira tela do Sober. Cada conta abre com um limite de FPS diferente
+(A 10, B 30, a vazia 5), e os quadros por segundo de cada Sober são contados
+no WAYLAND_DEBUG dele (os wl_surface.commit), com o ponteiro mexendo em
+cima: a tela de entrada do Roblox parada desenha 1 quadro por segundo.
 
 O WayClick não abre aqui: é a SoberAccount dele que abre e fecha cada Sober,
 com o escopo próprio dela (wayclick-sober-<conta>-*; o flatpak run passa o
@@ -20,7 +23,7 @@ computador.
 
     nice -n 19 python3 -B tests/t_sober_accounts_kwin.py
 """
-import json, os, shutil, subprocess, sys, tempfile, time, types
+import json, math, os, re, shutil, subprocess, sys, tempfile, time, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -39,6 +42,9 @@ HOSTTIME_LOCK = "00:07:" + HOSTTIME[len("time:["):-1]
 # tempo próprio, a segunda caía entre 1 e 3 minutos (SL_RESULT_SUCCESS)
 SOAK_S = int(os.environ.get("WCTEST_SOAK", "240"))
 LINK = "roblox://placeId=1818"
+FPS = {"A": 10, "B": 30, "Empty": 5}
+COMMIT = re.compile(rb"^\[\s*(\d+):(\d+):(\d+\.\d+)\][^\n]*-> "
+                    rb"wl_surface#(\d+)\.commit\(\)", re.M)
 R = []
 
 
@@ -88,6 +94,26 @@ def locks_of(pids):
     return out
 
 
+def commit_rate(path, since):
+    """Os commits por segundo da superfície que mais desenhou, no
+    WAYLAND_DEBUG do launch.log, dos últimos `since` segundos."""
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError:
+        return 0.0
+    per = {}
+    for m in COMMIT.finditer(data):
+        t = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+        per.setdefault(m.group(4), []).append(t)
+    best = 0.0
+    for ts in per.values():
+        ts = [t for t in ts if t >= ts[-1] - since]
+        if len(ts) > 3 and ts[-1] > ts[0]:
+            best = max(best, (len(ts) - 1) / (ts[-1] - ts[0]))
+    return round(best, 1)
+
+
 def files_in(path):
     n = 0
     for _root, _dirs, files in os.walk(path):
@@ -116,7 +142,7 @@ def main():
     for acc_id, name, ready in (("a0000001", "A", True),
                                 ("b0000002", "B", True),
                                 ("c0000003", "Empty", False)):
-        acc = a.SoberAccount(acc_id, name)
+        acc = a.SoberAccount(acc_id, name, FPS[name])
         acc.prepare()
         if ready:
             # o Sober pronto (APKs e estado), feito numa pasta e posto no
@@ -137,7 +163,7 @@ def main():
             vk = {"0x1002": "*radeon*", "0x8086": "*intel*",
                   "0x10de": "*nvidia*"}.get(b.vendor)
             flat = ["flatpak", "run", "--nosocket=x11",
-                    "--nosocket=fallback-x11"]
+                    "--nosocket=fallback-x11", "--env=WAYLAND_DEBUG=1"]
             if vk:
                 flat.append(f"--env=VK_LOADER_DRIVERS_SELECT={vk}")
                 if vk != "*nvidia*":
@@ -178,6 +204,25 @@ def main():
                         return f"exited {acc.proc.returncode}"
                     time.sleep(0.3)
                 return "timeout"
+
+            def measure(acc, secs=8.0):
+                """Os quadros por segundo da conta, com o ponteiro rodando
+                no meio da tela (a janela do Sober de cima)."""
+                time.sleep(4)            # a tela de entrada termina de abrir
+                t0, k = time.monotonic(), 0
+                while time.monotonic() - t0 < secs + 1:
+                    k += 1
+                    b.fake.absolute(960 + 500 * math.cos(k / 20),
+                                    540 + 300 * math.sin(k / 20))
+                    b.wl.roundtrip()
+                    time.sleep(1 / 240)
+                return commit_rate(acc.log_path(), secs)
+
+            def cap_in_file(acc):
+                m = re.search(r'FramerateCap">(-?\d+)<', read(os.path.join(
+                    acc.data(), "data", "sober", "appData",
+                    "GlobalBasicSettings_13.xml")))
+                return int(m.group(1)) if m else None
 
             def sober_windows():
                 return [w for w in b.kwin.windows()
@@ -227,6 +272,11 @@ def main():
             check("account A opens Roblox", ra == "did_handle_app_startup",
                   f"{ra} after {time.monotonic() - t0:.0f} s; "
                   + A.log_tail(300))
+            fa = measure(A)
+            # 10 de 60: a tela da caixa é de 60 Hz, e sem limite dá 59,9
+            check("A draws at its limit of 10 FPS (no settings file before: "
+                  "WayClick wrote one)", 8.5 <= fa <= 10.6,
+                  f"{fa} commits/s, FramerateCap {cap_in_file(A)}")
             t1 = time.monotonic()
             open_acc(B)
             rb = wait_log(B, 150)
@@ -234,6 +284,10 @@ def main():
                   rb == "did_handle_app_startup",
                   f"{rb} after {time.monotonic() - t1:.0f} s; "
                   + B.log_tail(300))
+            fb = measure(B)
+            check("B draws at its own limit of 30 FPS at the same time",
+                  27.0 <= fb <= 31.0, f"{fb} commits/s, FramerateCap "
+                  f"{cap_in_file(B)}")
             end = time.monotonic() + 30
             wins = []
             while time.monotonic() < end:
@@ -363,8 +417,10 @@ def main():
             t3 = time.monotonic()
             open_acc(E)
             re_ = wait_log(E, 120)
-            check("an empty account starts with the first screen of Sober",
-                  re_ == "starting onboarding flow",
+            check("an empty account starts with the first screen of Sober "
+                  "(the settings file with its limit is no trouble)",
+                  re_ == "starting onboarding flow"
+                  and cap_in_file(E) == 5,
                   f"{re_} after {time.monotonic() - t3:.0f} s; "
                   + E.log_tail(300))
             r = close(E)

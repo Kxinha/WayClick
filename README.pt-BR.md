@@ -53,7 +53,8 @@ compositor e sem nada rodando como root.
   a tela e aperta teclas, nunca lê a memória do jogo
 - **Contas do Sober** abrem mais cópias do Sober ao lado da de sempre, cada
   uma com login do Roblox, configurações e rede próprios, então uma segunda
-  conta joga ao mesmo tempo que a primeira, na área de trabalho ou na Doca
+  conta joga ao mesmo tempo que a primeira, na área de trabalho ou na Doca,
+  cada uma com seu limite de FPS (alts em 30 ou 10, a principal em 120)
 - **Mandar tecla para uma janela** alimenta uma lista de até 8 janelas, cada
   uma com sua tecla e intervalo; janelas X11 e da Doca recebem sem mexer no
   foco, mesmo minimizadas, e janelas Wayland recebem num instante de foco
@@ -758,6 +759,22 @@ fica como está. Dá para ter até quatro contas. Uma conta que já estava abert
 antes de o WayClick abrir aparece aberta, e sair do WayClick deixa as contas
 abertas rodando. Na página Doca, **Conta** abre uma delas na Doca.
 
+**Limite de FPS** limita os quadros por segundo da conta escolhida, de 5 a
+240, para o seu Sober principal rodar a 120 enquanto as alts ficam em 30 ou
+10 e deixam a CPU e a GPU para ele. É a **Taxa de quadros máxima** do próprio
+Roblox (`FramerateCap` no `GlobalBasicSettings_13.xml` da conta), gravada na
+pasta da conta antes de o Sober abrir, então vale na próxima vez que aquela
+conta abrir e nunca mexe no seu Sober de sempre (esse você ajusta no menu do
+Roblox). Valores que o menu do Roblox não tem também funcionam: no teste com
+o KWin aninhado uma conta em 10 desenhou 10,0 quadros por segundo, uma em 30
+desenhou 29,9 e uma sem limite 59,9 (a tela da caixa é de 60 Hz), contados
+pelos commits do Wayland de cada Sober. **Sem limite (menu do Roblox)** deixa
+o que o menu do Roblox salvou. A fast flag de FPS
+(`DFIntTaskSchedulerTargetFps`) não é usada: desde setembro de 2025 o Roblox
+ignora as fast flags fora da
+[lista permitida](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569),
+e ela não está lá.
+
 Como funciona. Cada conta roda o Sober numa rede só dela, feita pelo
 `pasta`, onde a porta do 127.0.0.1 do seu Sober de sempre não existe, e
 nenhuma porta é repassada para dentro ou para fora. Lá dentro a pasta da
@@ -856,8 +873,12 @@ serem duas configurações separadas e óbvias.
 **Som ao acionar.** Duas notas subindo quando o atalho arma e descendo quando
 para, para você saber que o atalho pegou sem precisar olhar. Com atraso para
 começar, cada segundo da contagem faz um tique e uma nota dupla avisa que os
-cliques começaram. **Configurações > Volume dos sons** deixa em 25, 50, 75 (o
-padrão) ou 100% e toca uma amostra. Até a 1.14.0 o bipe de armar era um seno
+cliques começaram. **Configurações > Volume dos sons** é um controle
+deslizante de 0 (desligado) a 100%, 50 por padrão, e toca uma amostra quando
+você solta. Ele segue a mesma curva cúbica dos volumes do PipeWire no mixer
+do KDE, então 50% fica uns -18 dB e 25% uns -36 dB abaixo do máximo; até a
+1.14.2 eram só 25, 50, 75 e 100% em escala linear, e 25% (-12 dB) ainda
+soava alto num headset. Até a 1.14.0 o bipe de armar era um seno
 de 69 ms com pico em -13,4 dBFS e sumia fácil no som de um jogo; agora tem 150
 ms com pico em -1,9 dBFS e harmônicos (medido na saída muda de uma caixa
 isolada).

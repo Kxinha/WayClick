@@ -284,12 +284,78 @@ got = norm([{"id": "1A2B3C4D", "name": "  Friend   one "},
             {"id": "00000002", "name": "x" * 60},
             {"id": "00000003", "name": "c"}, {"id": "00000004", "name": "d"}])
 check("the list keeps 8 hex ids, short names, no repeats, 4 at most",
-      got == [{"id": "1a2b3c4d", "name": "Friend one"},
-              {"id": "00000001", "name": "00000001"},
-              {"id": "00000002", "name": "x" * 40},
-              {"id": "00000003", "name": "c"}], str(got))
+      got == [{"id": "1a2b3c4d", "name": "Friend one", "fps": 0},
+              {"id": "00000001", "name": "00000001", "fps": 0},
+              {"id": "00000002", "name": "x" * 40, "fps": 0},
+              {"id": "00000003", "name": "c", "fps": 0}], str(got))
 check("and anything else is an empty list",
       norm(None) == [] and norm({"id": "1a2b3c4d"}) == [] and norm("x") == [])
+got = [d["fps"] for d in norm([{"id": f"0000000{k}", "name": "n", "fps": v}
+                               for k, v in enumerate(
+                                   (30, "10", 5000, "x"))])]
+check("the frame rate limit: 1 to 1000, anything else is none (0)",
+      got == [30, 10, 0, 0] and a.sober_fps(-1) == 0
+      and a.sober_fps(None) == 0 and a.sober_fps(1000) == 1000, str(got))
+
+# ------------------------------------------- o limite de FPS no arquivo --
+# o FramerateCap do GlobalBasicSettings, que o Roblox lê ao abrir (medido
+# com o Sober de verdade em t_sober_accounts_kwin.py)
+fdir = os.path.join(TMP, "fps")
+xml_dir = os.path.join(fdir, "data", "sober", "appData")
+xml = os.path.join(xml_dir, "GlobalBasicSettings_13.xml")
+check("no settings file yet: one is written with the limit",
+      a.sober_write_fps(fdir, 10) and os.path.exists(xml))
+text = open(xml).read()
+check("and it is a UserGameSettings with FramerateCap and nothing else",
+      '<Item class="UserGameSettings"' in text
+      and text.count("<int ") == 1
+      and '<int name="FramerateCap">10</int>' in text, text)
+FULL = """<roblox version="4">
+\t<Item class="UserGameSettings" referent="RBX1">
+\t\t<Properties>
+\t\t\t<bool name="AllTutorialsDisabled">false</bool>
+\t\t\t<int name="FramerateCap">120</int>
+\t\t\t<bool name="Fullscreen">false</bool>
+\t\t</Properties>
+\t</Item>
+</roblox>
+"""
+with open(xml, "w") as fh:
+    fh.write(FULL)
+os.chmod(xml, 0o600)
+a.sober_write_fps(fdir, 30)
+text = open(xml).read()
+check("an existing file only gets its FramerateCap changed",
+      text == FULL.replace(">120<", ">30<")
+      and os.stat(xml).st_mode & 0o777 == 0o600
+      and os.listdir(xml_dir) == ["GlobalBasicSettings_13.xml"], text)
+with open(xml, "w") as fh:
+    fh.write(FULL.replace('\t\t\t<int name="FramerateCap">120</int>\n', ""))
+a.sober_write_fps(fdir, 15)
+text = open(xml).read()
+check("without the line it goes first in the properties, same indent",
+      '<Properties>\n\t\t\t<int name="FramerateCap">15</int>\n'
+      '\t\t\t<bool name="AllTutorialsDisabled">' in text, text)
+with open(xml, "w") as fh:
+    fh.write("<roblox>not the settings</roblox>")
+check("a file it does not understand is left alone",
+      a.sober_write_fps(fdir, 20) is False
+      and open(xml).read() == "<roblox>not the settings</roblox>")
+os.remove(xml)
+fa = a.SoberAccount("0f0f0f0f", "fps", 45)
+fa.prepare()
+fxml = os.path.join(fa.data(), "data", "sober", "appData",
+                    "GlobalBasicSettings_13.xml")
+check("an account with a limit writes it into its own folder",
+      fa.apply_fps() and ">45</int>" in open(fxml).read())
+fa.fps = 0
+check("no limit leaves the file as the Roblox menu left it",
+      fa.apply_fps() is False and ">45</int>" in open(fxml).read())
+fa.fps_reset = True
+fa.apply_fps()
+check("unless WayClick had put one: then back to the default, -1, once",
+      ">-1</int>" in open(fxml).read() and fa.fps_reset is False)
+shutil.rmtree(fa.folder())
 
 # ----------------------------------------------- pasta, trava, comando --
 acc = fresh("1a2b3c4d", "Friend", "friend")
@@ -386,8 +452,14 @@ rep = None
 if not HAVE_PASTA:
     check("pasta is installed (passt package): the rest needs it", False)
 else:
+    acc.fps = 15
     rep = open_for_real(acc, "friend", prefix=[])
     check("the account Sober opens", rep is not None, acc.log_tail())
+    check("with its frame rate limit written before it opened",
+          '<int name="FramerateCap">15</int>' in open(os.path.join(
+              acc.data(), "data", "sober", "appData",
+              "GlobalBasicSettings_13.xml")).read())
+    acc.fps = 0
 if rep is not None:
     taken = port_taken_on_host(54587)
     check("in a network of its own, holding its own 54587",
@@ -404,7 +476,7 @@ if rep is not None:
     check("it runs as the real user", rep["uid"] == os.getuid()
           and rep["gid"] == os.getgid())
     check("it sees the account folder where Sober looks",
-          rep["data"] == ["who"], str(rep["data"]))
+          rep["data"] == ["data", "who"], str(rep["data"]))
     check("and the DNS of pasta in resolv.conf",
           rep["resolv"] == "nameserver 169.254.1.1\n"
           and rep["resolv_real"] == os.path.realpath("/etc/resolv.conf"))
@@ -658,6 +730,39 @@ answers.append(("Best friend", True))
 page.rename()
 check("the same name changes nothing", len(changed) == n + 1)
 
+# ------------------------------------------------ o limite de FPS na página --
+vals = [page.fps.itemData(k) for k in range(page.fps.count())]
+check("the frame rate limit lists no limit first, then 5 to 240 FPS",
+      vals == [0] + list(a.SOBER_FPS_CHOICES)
+      and page.fps.itemText(0) == "No limit (Roblox menu)"
+      and page.fps.itemText(vals.index(30)) == "30 FPS"
+      and page.fps.currentData() == 0 and page.fps.isEnabled()
+      and page.fps_label.text() == "Frame rate limit:", str(vals))
+pxml = os.path.join(acc.data(), "data", "sober", "appData",
+                    "GlobalBasicSettings_13.xml")
+n = len(changed)
+page.fps.setCurrentIndex(page.fps.findData(10))
+page.fps.activated.emit(page.fps.currentIndex())
+check("picking 10 FPS sets it on the account, saves, and writes it now",
+      acc.fps == 10 and len(changed) == n + 1
+      and page.list.item(0).text() == "Best friend  · 10 FPS"
+      and ">10</int>" in open(pxml).read()
+      and page.status.text() == "Best friend opens at 10 FPS.",
+      page.status.text())
+page.fps.setCurrentIndex(0)
+page.fps.activated.emit(0)
+check("no limit again puts back the Roblox default",
+      acc.fps == 0 and ">-1</int>" in open(pxml).read()
+      and page.list.item(0).text() == "Best friend"
+      and page.status.text() == "Best friend opens with the frame rate of "
+      "the Roblox menu.", page.status.text())
+acc.fps = 37                       # da configuração, fora da lista
+page.fill()
+check("a limit from the config that is not in the list shows too",
+      page.fps.currentData() == 37 and page.fps.currentText() == "37 FPS")
+acc.fps = 0
+page.fill()
+
 if HAVE_PASTA:
     acc.prepare()
     with open(os.path.join(acc.data(), "fail"), "w") as fh:
@@ -767,7 +872,8 @@ page.shutdown()
 with open(a.CFG, "w") as fh:
     json.dump({"sound": False, "language": "en_US",
                "dock_account": "3c4d5e6f",
-               "sober_accounts": [{"id": "3c4d5e6f", "name": "Alt"},
+               "sober_accounts": [{"id": "3c4d5e6f", "name": "Alt",
+                                   "fps": 20},
                                   {"id": "bad", "name": "nope"}]}, fh)
 w = a.App()
 w.show()
@@ -780,6 +886,9 @@ check("the app loads the accounts and the Dock account",
       and w.dock_acct.currentData() == "3c4d5e6f"
       and w.dock.account is w.sober_accounts[0], str(items))
 check("the page uses the same list", w.sober_page.accounts is w.sober_accounts)
+check("the frame rate limit comes from the config",
+      w.sober_accounts[0].fps == 20
+      and w.sober_page.fps.currentData() == 20)
 answers.append(("Second", True))
 w.sober_page.add()
 check("a new account shows up in the Dock combo",
@@ -828,7 +937,7 @@ with open(a.CFG) as fh:
     cfg = json.load(fh)
 check("accounts and the Dock account are saved",
       cfg.get("sober_accounts") == [{"id": w.sober_accounts[0].id,
-                                     "name": "Second"}]
+                                     "name": "Second", "fps": 0}]
       and cfg.get("dock_account") == w.sober_accounts[0].id,
       str({k: cfg.get(k) for k in ("sober_accounts", "dock_account")}))
 

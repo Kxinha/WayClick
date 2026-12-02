@@ -58,9 +58,8 @@ for n in ("on", "off", "mon", "moff"):
     check(f"'{n}' lasts at least 140 ms and peaks near -2 dBFS",
           ms >= 140 and -3.0 <= db <= -1.0, f"{ms:.0f} ms, {db:.1f} dBFS")
 ms, db = got["on"]
-check("the arm sound is at least 9 dB above the 1.14.0 one, at 75%",
-      db + 20 * math.log10(0.75) - OLD_ON_PEAK_DB >= 9.0,
-      f"{db + 20 * math.log10(0.75):.1f} vs {OLD_ON_PEAK_DB:.1f} dBFS")
+check("the arm sound at 100% is at least 9 dB above the 1.14.0 one",
+      db - OLD_ON_PEAK_DB >= 9.0, f"{db:.1f} vs {OLD_ON_PEAK_DB:.1f} dBFS")
 check("the countdown tick is short and quieter",
       got["tick"][0] < 60 and got["tick"][1] < got["on"][1] - 5,
       str(got["tick"]))
@@ -82,14 +81,28 @@ FULL_ON = max(abs(v) for v in array.array("h", b.scaled("on")))
 tail = b.pcm["on"][-int(a.Beeper.RATE * a.Beeper.TAIL_MS / 1000) * 2:]
 check("each sound ends in silence, so stopping its stream cuts nothing",
       tail and not any(tail), str(len(tail)))
-b.set_volume(75)
-check("75% scales the samples, 100% leaves them as they are",
-      abs(max(abs(v) for v in array.array("h", b.scaled("on")))
-          - FULL_ON * 0.75) <= 2 and FULL_ON == max(
-          abs(v) for v in array.array("h", b.pcm["on"])), str(FULL_ON))
-check("the volume is clamped and starts at 75%",
-      b.volume == 0.75 and a.Beeper.clamp(500) == 100
-      and a.Beeper.clamp(-3) == 5 and a.Beeper.clamp("x") == 75)
+b.set_volume(50)
+# 1.15.0: a curva é cúbica como a do PipeWire (o mixer do KDE); 25% linear
+# (-12 dB) ainda soava alto num headset
+peak50 = max(abs(v) for v in array.array("h", b.scaled("on")))
+check("50% follows the PipeWire cubic curve (-18 dB), 100% is untouched",
+      abs(peak50 - FULL_ON * 0.125) <= 2 and FULL_ON == max(
+          abs(v) for v in array.array("h", b.pcm["on"])),
+      f"{peak50} of {FULL_ON}")
+b.set_volume(25)
+db25 = 20 * math.log10(max(abs(v) for v in array.array(
+    "h", b.scaled("on"))) / 32768)
+check("25% is now about -36 dB under full, far below the old 25%",
+      -40.5 <= db25 - db <= -35.5, f"{db25:.1f} dBFS, full {db:.1f}")
+check("the volume is clamped to 0..100 and starts at 50%",
+      a.Beeper().percent == 50 and a.Beeper.clamp(500) == 100
+      and a.Beeper.clamp(-3) == 0 and a.Beeper.clamp("x") == 50)
+z = a.Beeper(0)
+z.warm = True
+z._qt, z.player = None, "/bin/false-player-should-not-run"
+z.play("on")
+check("0% plays nothing at all (not even a silent stream)",
+      z.percent == 0 and not z.live)
 
 # ------------------------------------------------------------ o app ------
 kbd = h.fake_keyboard()
@@ -106,21 +119,45 @@ dt = (time.monotonic() - t0) * 1000
 check("the sound output is looked up right after opening, not on the first F8",
       w.beeper.warm and dt < 50, f"{dt:.1f} ms")
 acts = w.m_vol.actions()
-check("Settings has Sound volume with 25, 50, 75 and 100%, 75 ticked",
-      [x.text() for x in acts] == ["25%", "50%", "75%", "100%"]
-      and [x.isChecked() for x in acts] == [False, False, True, False])
-acts[1].trigger()
-pump(0.1)
-half = max(abs(v) for v in array.array("h", w.beeper.scaled("on")))
-check("picking 50% halves the samples and plays a sample",
-      w.beeper.volume == 0.5 and abs(half - FULL_ON / 2) <= 2
-      and [p[0] for p in played] == ["on"]
-      and [x.isChecked() for x in acts] == [False, True, False, False],
+sl = w.vol_slider
+check("Settings > Sound volume holds a 0 to 100 slider at 50%",
+      len(acts) == 1 and isinstance(acts[0], a.QWidgetAction)
+      and sl.minimum() == 0 and sl.maximum() == 100 and sl.value() == 50
+      and w.vol_label.text() == "50%"
+      and w.m_vol.title() == "Sound volume  (50%)", w.m_vol.title())
+sl.setSliderDown(True)
+for v in range(50, 19, -3):
+    sl.setValue(v)
+pump(0.4)
+check("dragging changes the volume at once but plays nothing yet",
+      played == [] and w.sound_volume == 20 and w.beeper.percent == 20
+      and w.vol_label.text() == "20%", str(played))
+sl.setSliderDown(False)
+sl.sliderReleased.emit()
+pump(0.4)
+check("letting go plays one sample", [p[0] for p in played] == ["on"],
       str(played))
+played.clear()
+for v in (21, 22, 23):              # teclado ou roda: passos soltos
+    sl.setValue(v)
+    pump(0.05)
+pump(0.4)
+check("keyboard steps play one sample after they stop",
+      [p[0] for p in played] == ["on"] and w.sound_volume == 23,
+      str(played))
+peak = max(abs(v) for v in array.array("h", w.beeper.scaled("on")))
+check("the samples follow the slider",
+      abs(peak - FULL_ON * 0.23 ** 3) <= 2, f"{peak}")
+sl.setValue(0)
+pump(0.4)
+check("0 reads Off", w.vol_label.text() == "Off"
+      and w.beeper.percent == 0, w.vol_label.text())
+sl.setValue(37)
+pump(0.4)
 w._save_cfg()
 with open(a.CFG) as fh:
     saved = json.load(fh)
-check("the volume is saved", saved.get("sound_volume") == 50,
+check("the volume is saved", saved.get("sound_volume") == 37,
       str(saved.get("sound_volume")))
 
 played.clear()
@@ -159,7 +196,8 @@ check("Sound feedback on hotkey off silences them", played == [],
 
 pt = a.TRANSLATIONS["pt_BR"]
 check("Sound volume has its Portuguese text",
-      pt.get("Sound volume") == "Volume dos sons")
+      pt.get("Sound volume") == "Volume dos sons"
+      and pt.get("Off") == "Desligado")
 w.cleanup()
 kbd.close()
 mouse.close()

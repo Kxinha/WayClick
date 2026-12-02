@@ -52,7 +52,8 @@ running as root.
   screen and presses keys, never reading the memory of the game
 - **Sober accounts** open more copies of Sober next to your usual one, each
   with its own Roblox sign-in, settings and network, so a second account
-  plays at the same time as the first, on the desktop or in the Dock
+  plays at the same time as the first, on the desktop or in the Dock, each
+  with its own frame rate limit (alts at 30 or 10 FPS, the main at 120)
 - **Send key to a window** feeds a list of up to 8 windows each its own key
   and interval; X11 and Dock windows get it with no focus change, even
   minimized, and Wayland windows get it in a borrowed instant of about 0.1 s
@@ -746,6 +747,21 @@ There can be up to four accounts. An account that was open before WayClick
 started shows as open, and quitting WayClick leaves the open accounts
 running. On the Dock page, **Account** opens one of them in the Dock.
 
+**Frame rate limit** caps the FPS of the selected account, from 5 to 240, so
+your main Sober can run at 120 while the alts sit at 30 or 10 and leave the
+CPU and GPU to it. It is the Roblox **Maximum Frame Rate** setting
+(`FramerateCap` in the account's `GlobalBasicSettings_13.xml`), written into
+the account folder before Sober opens, so it applies the next time that
+account opens and never touches your usual Sober (set that one in the Roblox
+menu). Values the Roblox menu does not offer work too: in the nested KWin
+test an account at 10 drew 10.0 frames per second, one at 30 drew 29.9 and
+one with no limit 59.9 (the box screen is 60 Hz), counted from the Wayland
+commits of each Sober. **No limit (Roblox menu)** leaves whatever the Roblox
+menu saved. The FPS fast flag (`DFIntTaskSchedulerTargetFps`) is not used:
+since September 2025 Roblox ignores fast flags outside
+[its allowlist](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569),
+and that one is not on it.
+
 How it works. Each account runs Sober in a network of its own, made by
 `pasta`, where the 127.0.0.1 port of your usual Sober does not exist, and no
 port is forwarded in or out. In there the account folder
@@ -844,8 +860,11 @@ be two separate, obvious settings.
 **Sound feedback.** Two notes going up when the hotkey arms it and down when
 it stops, so you know the hotkey registered without looking. With a start
 delay, each second of the countdown ticks and a double note says the clicking
-began. **Settings > Sound volume** sets them to 25, 50, 75 (the default) or
-100% and plays a sample. Until 1.14.0 the arm beep was a 69 ms sine peaking at
+began. **Settings > Sound volume** is a slider from 0 (off) to 100%, 50 by
+default, and plays a sample when you let go. It follows the same cubic curve
+as the PipeWire volumes in the KDE mixer, so 50% is about -18 dB and 25%
+about -36 dB below full; until 1.14.2 there were only 25, 50, 75 and 100% on a
+linear scale, and 25% (-12 dB) was still loud on a headset. Until 1.14.0 the arm beep was a 69 ms sine peaking at
 -13.4 dBFS and was easy to lose under game audio; now it is 150 ms at -1.9 dBFS
 with harmonics (measured on the silent output of an isolated box).
 

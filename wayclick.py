@@ -26,7 +26,7 @@ try:
                                    QListWidget, QListWidgetItem, QMenu,
                                    QMenuBar, QMessageBox, QPlainTextEdit,
                                    QPushButton, QScrollArea, QSizePolicy,
-                                   QSpinBox,
+                                   QSlider, QSpinBox, QWidgetAction,
                                    QStackedWidget, QSystemTrayIcon,
                                    QToolButton, QVBoxLayout, QWidget,
                                    QFrame, QListView, QTabWidget)
@@ -38,7 +38,7 @@ except ImportError:
              "python3-pyside6.qtmultimedia\n"
              "  any distro:    pip install --user PySide6")
 
-VERSION = "1.14.2"
+VERSION = "1.15.0"
 HOMEPAGE = "https://github.com/gabrielmf1998/WayClick"
 
 # ------------------------------------------------------------ updates ----
@@ -8392,7 +8392,13 @@ class Beeper:
     on/off: o atalho armou ou desarmou (notas subindo ou descendo). tick:
     cada segundo do atraso antes de começar. go: o atraso acabou e começou.
     mon/moff: um macro ligou ou desligou, em outras notas, para não
-    confundir com o atalho de armar."""
+    confundir com o atalho de armar.
+
+    O volume (0 a 100, um controle deslizante desde 1.15.0) segue a curva
+    cúbica dos volumes do PipeWire e do PulseAudio, a mesma do mixer do
+    KDE: 50% é 0,5³ = 12,5% da amplitude (-18 dB), e não a metade. Até
+    1.14.2 eram só 25/50/75/100 em escala linear, e 25% (-12 dB) ainda
+    soava alto num headset."""
     RATE = 44100
     REV = 2                  # muda quando o som muda: o WAV antigo fica no
     #                          XDG_RUNTIME_DIR até reiniciar e seria tocado
@@ -8410,8 +8416,7 @@ class Beeper:
         "mon": ((783.99, 1174.66), 85, 0, 1.0),
         "moff": ((1174.66, 783.99), 85, 0, 1.0),
     }
-    VOLUMES = (25, 50, 75, 100)
-    DEFAULT_VOLUME = 75
+    DEFAULT_VOLUME = 50
 
     def __init__(self, volume=DEFAULT_VOLUME):
         self.player = None
@@ -8420,7 +8425,8 @@ class Beeper:
         self._scaled = {}        # nome: as mesmas no volume atual
         self.live = []           # (QAudioSink, QBuffer) tocando agora
         self._qt = None
-        self.volume = self.clamp(volume) / 100.0
+        self.percent = self.clamp(volume)
+        self.volume = self.gain(self.percent)
         d = os.path.join(os.environ.get("XDG_RUNTIME_DIR")
                          or tempfile.gettempdir(),
                          f"wayclick-{os.getuid()}", f"sounds-{self.REV}")
@@ -8478,10 +8484,17 @@ class Beeper:
             v = int(volume)
         except (TypeError, ValueError):
             v = cls.DEFAULT_VOLUME
-        return max(5, min(100, v))
+        return max(0, min(100, v))
+
+    @staticmethod
+    def gain(percent):
+        """O fator das amostras para um volume de 0 a 100 (curva cúbica,
+        como o PipeWire mostra o volume)."""
+        return (max(0, min(100, percent)) / 100.0) ** 3
 
     def set_volume(self, volume):
-        self.volume = self.clamp(volume) / 100.0
+        self.percent = self.clamp(volume)
+        self.volume = self.gain(self.percent)
         self._scaled.clear()
 
     def scaled(self, name):
@@ -8525,13 +8538,15 @@ class Beeper:
         os.replace(path + ".tmp", path)
 
     def play(self, name):
+        if self.percent <= 0:
+            return               # 0%: nada, nem um stream mudo
         if self._qt is not None and name in self.pcm:
             self._play_qt(name)
         elif self.player and name in self.paths:
             argv = [self.player]
             base = os.path.basename(self.player)
-            if base == "paplay":
-                argv.append(f"--volume={int(self.volume * 65536)}")
+            if base == "paplay":       # o volume do Pulse já é cúbico
+                argv.append(f"--volume={int(self.percent / 100 * 65536)}")
             elif base == "pw-play":
                 argv.append(f"--volume={self.volume:.2f}")
             subprocess.Popen(argv + [self.paths[name]],
@@ -11476,9 +11491,110 @@ def sober_installed():
         return False
 
 
+# O limite de FPS de cada conta é o "Maximum Frame Rate" do próprio Roblox
+# (UserGameSettings.FramerateCap no GlobalBasicSettings_13.xml, lido ao
+# abrir), gravado na pasta da conta antes de cada abertura. A FFlag
+# DFIntTaskSchedulerTargetFps não serve: desde 29/09/2025 o Roblox só lê as
+# FFlags de uma lista, e ela não está nela (devforum.roblox.com/t/3966569).
+# Medido em 2026-12-01 com o Sober 1.8.0 numa caixa (WAYLAND_DEBUG, commits
+# por segundo com o ponteiro mexendo): -1 deu 59,9 (a tela da caixa é de
+# 60 Hz), 30 deu 29,9 e 10 deu 10,0, valores que o menu do Roblox não tem.
+SOBER_FPS_CHOICES = (5, 10, 15, 20, 30, 45, 60, 90, 120, 144, 165, 240)
+SOBER_FPS_MAX = 1000
+
+
+def sober_fps(value):
+    """Um limite de FPS da configuração: 0 (o do Roblox) ou 1 a 1000."""
+    try:
+        v = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return v if 1 <= v <= SOBER_FPS_MAX else 0
+
+
+SOBER_SETTINGS_XML = """<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" \
+xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" \
+xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+\t<External>null</External>
+\t<External>nil</External>
+\t<Item class="UserGameSettings" referent="RBX{ref}">
+\t\t<Properties>
+\t\t\t<int name="FramerateCap">{fps}</int>
+\t\t</Properties>
+\t</Item>
+</roblox>
+"""
+
+
+def sober_write_fps(app_dir, fps):
+    """Grava o FramerateCap (fps; -1 é o padrão do Roblox) nas configurações
+    do Roblox de um Sober (app_dir é a pasta que ele vê como
+    ~/.var/app/org.vinegarhq.Sober). Sem o arquivo ainda, cria um só com
+    isso, e o Roblox completa o resto ao salvar. True se gravou."""
+    d = os.path.join(app_dir, "data", "sober", "appData")
+    try:
+        names = sorted(n for n in os.listdir(d)
+                       if re.fullmatch(r"GlobalBasicSettings_\d+\.xml", n))
+    except OSError:
+        names = []
+    fps = int(fps)
+    if not names:
+        try:
+            os.makedirs(d, mode=0o700, exist_ok=True)
+            _atomic_write(os.path.join(d, "GlobalBasicSettings_13.xml"),
+                          SOBER_SETTINGS_XML.format(ref=os.urandom(16).hex(),
+                                                    fps=fps))
+            return True
+        except OSError:
+            return False
+    ok = False
+    for n in names:
+        path = os.path.join(d, n)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+        except (OSError, UnicodeDecodeError):
+            continue
+        line = f'<int name="FramerateCap">{fps}</int>'
+        new, k = re.subn(r'<int name="FramerateCap">\s*-?\d+\s*</int>',
+                         line, text, count=1)
+        if not k:
+            # sem a linha: entra no começo das propriedades do
+            # UserGameSettings, com o recuo da linha seguinte
+            m = re.search(r'<Item class="UserGameSettings"[^>]*>\s*'
+                          r'<Properties>(\r?\n?)([ \t]*)', text)
+            if not m:
+                continue
+            new = text[:m.end()] + line + (m.group(1) or "\n") \
+                + m.group(2) + text[m.end():]
+        if new != text:
+            try:
+                _atomic_write(path, new)
+            except OSError:
+                continue
+        ok = True
+    return ok
+
+
+def _atomic_write(path, text):
+    tmp = f"{path}.wayclick-{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        try:
+            os.chmod(tmp, os.stat(path).st_mode & 0o777)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
 def normalize_sober_accounts(raw):
     """A lista de contas da configuração: id de 8 hex, nome curto, sem
-    repetir, no máximo SOBER_ACCOUNTS_MAX."""
+    repetir, no máximo SOBER_ACCOUNTS_MAX, e o limite de FPS (0 é o do
+    Roblox)."""
     out, seen = [], set()
     for a in raw if isinstance(raw, list) else []:
         if not isinstance(a, dict):
@@ -11488,7 +11604,8 @@ def normalize_sober_accounts(raw):
             continue
         name = " ".join(str(a.get("name") or "").split())[:40]
         seen.add(acc_id)
-        out.append({"id": acc_id, "name": name or acc_id})
+        out.append({"id": acc_id, "name": name or acc_id,
+                    "fps": sober_fps(a.get("fps"))})
         if len(out) >= SOBER_ACCOUNTS_MAX:
             break
     return out
@@ -11506,8 +11623,10 @@ class SoberAccount:
     sempre, que está na rede do computador.
     """
 
-    def __init__(self, acc_id, name):
+    def __init__(self, acc_id, name, fps=0):
         self.id, self.name = acc_id, name
+        self.fps = sober_fps(fps)        # 0: o limite do menu do Roblox
+        self.fps_reset = False           # tirou o limite: volta ao padrão
         self.proc = None                 # o Popen do último launch()
         self.started = 0.0
 
@@ -11621,6 +11740,16 @@ class SoberAccount:
             return argv
         return []
 
+    def apply_fps(self):
+        """Põe o limite de FPS da conta nas configurações do Roblox dela,
+        que ele lê ao abrir. Sem limite, deixa o que o menu do Roblox
+        gravou (ou volta ao padrão, -1, se o WayClick tinha posto um)."""
+        if self.fps:
+            return sober_write_fps(self.data(), self.fps)
+        if self.fps_reset and sober_write_fps(self.data(), -1):
+            self.fps_reset = False
+        return False
+
     def launch(self, argv, env=None, prefix=None, home=None):
         """Abre o Sober da conta (argv é o flatpak run dele) e volta o
         Popen. prefix None é o escopo próprio; [] roda direto (a Doca)."""
@@ -11628,6 +11757,7 @@ class SoberAccount:
             # e o "run" da aberta fica: é por ele que ela é achada e fechada
             raise OSError(_("{name} is already open.", name=self.name))
         self.prepare()
+        self.apply_fps()
         try:
             os.remove(self.run_path())
         except OSError:
@@ -13119,6 +13249,17 @@ TRANSLATIONS = {
         'Sound when a macro turns on or off':
             'Som quando um macro liga ou desliga',
         'Sound volume': 'Volume dos sons',
+        'Off': 'Desligado',
+        'Frame rate limit:': 'Limite de FPS:',
+        'No limit (Roblox menu)': 'Sem limite (menu do Roblox)',
+        '{n} FPS': '{n} FPS',
+        'The Maximum Frame Rate of Roblox for this account, set before Sober opens. A low limit on alt accounts leaves the CPU and GPU for the main one. No limit keeps what the Roblox menu says.':
+            'A Taxa de quadros máxima do Roblox nesta conta, posta antes de o Sober abrir. Um limite baixo nas contas alt deixa a CPU e a GPU para a principal. Sem limite mantém o que o menu do Roblox diz.',
+        'The new frame rate limit applies the next time {name} opens.':
+            'O novo limite de FPS vale na próxima vez que {name} abrir.',
+        '{name} opens at {fps}.': '{name} abre a {fps}.',
+        '{name} opens with the frame rate of the Roblox menu.':
+            '{name} abre com o FPS do menu do Roblox.',
         'Sound when it turns on or off':
             'Som quando ligar ou desligar',
         'Two notes going up when the macro starts and down when it stops. Settings > Sound when a macro turns on or off silences every macro.':
@@ -19274,6 +19415,10 @@ class SoberPage(QWidget):
         self.b_open.clicked.connect(self.open_selected)
         self.b_close = QPushButton()
         self.b_close.clicked.connect(self.close_selected)
+        # o limite de FPS da conta escolhida (o Roblox lê ao abrir)
+        self.fps_label = QLabel()
+        self.fps = QComboBox()
+        self.fps.activated.connect(self._fps_picked)
         self.status = QLabel("")
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -19290,10 +19435,15 @@ class SoberPage(QWidget):
         for b in (self.b_open, self.b_close):
             run.addWidget(b)
         run.addStretch()
+        fps_row = QHBoxLayout()
+        fps_row.addWidget(self.fps_label)
+        fps_row.addWidget(self.fps)
+        fps_row.addStretch()
         col = QVBoxLayout(self)
         col.addWidget(self.hint)
         col.addWidget(self.list, 1)
         col.addLayout(edit)
+        col.addLayout(fps_row)
         col.addLayout(run)
         col.addWidget(self.status)
         col.addWidget(self.risk)
@@ -19316,11 +19466,13 @@ class SoberPage(QWidget):
         return None
 
     def _text(self, acc):
+        name = acc.name + (f"  · {_('{n} FPS', n=acc.fps)}" if acc.fps
+                           else "")
         if acc.id in self._closing:
-            return _("{name} (closing…)", name=acc.name)
+            return _("{name} (closing…)", name=name)
         if acc.id in self.open_ids:
-            return SideNav.DOT + _("{name} (open)", name=acc.name)
-        return acc.name
+            return SideNav.DOT + _("{name} (open)", name=name)
+        return name
 
     def fill(self, select=None):
         keep = select or (self.selected().id if self.selected() else None)
@@ -19347,6 +19499,45 @@ class SoberPage(QWidget):
         self.b_open.setEnabled(acc is not None and not is_open)
         self.b_close.setEnabled(acc is not None and is_open
                                 and acc.id not in self._closing)
+        self.fps.setEnabled(acc is not None)
+        self.fps_label.setEnabled(acc is not None)
+        want = acc.fps if acc is not None else 0
+        if self.fps.currentData() != want:
+            self._fill_fps(want)
+
+    def _fill_fps(self, value):
+        """As escolhas do limite, com `value` marcado (um valor fora da
+        lista, vindo da configuração, entra nela)."""
+        values = [0] + list(SOBER_FPS_CHOICES)
+        if value and value not in values:
+            values = sorted(set(values) | {value})
+        self.fps.blockSignals(True)
+        self.fps.clear()
+        for v in values:
+            self.fps.addItem(_("No limit (Roblox menu)") if v == 0
+                             else _("{n} FPS", n=v), v)
+        self.fps.setCurrentIndex(max(0, self.fps.findData(value)))
+        self.fps.blockSignals(False)
+
+    def _fps_picked(self, _index=0):
+        acc = self.selected()
+        value = sober_fps(self.fps.currentData())
+        if acc is None or value == acc.fps:
+            return
+        if acc.fps and not value:
+            acc.fps_reset = True         # tira o limite que o WayClick pôs
+        acc.fps = value
+        self.fill(select=acc.id)
+        if acc.running():
+            self._say(_("The new frame rate limit applies the next time "
+                        "{name} opens.", name=acc.name))
+        else:
+            acc.apply_fps()
+            self._say(_("{name} opens at {fps}.", name=acc.name,
+                        fps=self.fps.currentText()) if value else
+                      _("{name} opens with the frame rate of the Roblox "
+                        "menu.", name=acc.name))
+        self.changed.emit()
 
     @staticmethod
     def _fatal_of(acc):
@@ -19544,6 +19735,14 @@ class SoberPage(QWidget):
         self.b_close.setText(_("Close"))
         self.b_open.setToolTip(_("Open the Sober of this account on the "
                                  "desktop"))
+        self.fps_label.setText(_("Frame rate limit:"))
+        tip = _("The Maximum Frame Rate of Roblox for this account, set "
+                "before Sober opens. A low limit on alt accounts leaves the "
+                "CPU and GPU for the main one. No limit keeps what the "
+                "Roblox menu says.")
+        self.fps.setToolTip(tip)
+        self.fps_label.setToolTip(tip)
+        self._fill_fps(self.selected().fps if self.selected() else 0)
         self.fill()
 
     def shutdown(self):
@@ -19890,7 +20089,7 @@ class App(QWidget):
 
         # --- as contas do Sober (a página delas e o combo Conta da Doca) ---
         self.sober_accounts = [
-            SoberAccount(d["id"], d["name"])
+            SoberAccount(d["id"], d["name"], d["fps"])
             for d in normalize_sober_accounts(cfg.get("sober_accounts"))]
 
         # --- a Doca: o jogo numa tela só do WayClick ---
@@ -20460,17 +20659,36 @@ class App(QWidget):
         self.act_msound.setCheckable(True)
         self.act_msound.setChecked(self.macro_sound)
         self.act_msound.toggled.connect(self._set_macro_sound)
+        # o volume é um controle deslizante de 0 a 100 dentro do submenu
+        # (até 1.14.2 eram quatro itens: 25, 50, 75 e 100%)
         self.m_vol = self.m_set.addMenu(_("Sound volume"))
-        self.vol_acts = {}
-        vol_group = QActionGroup(self.m_vol)
-        now = self.sound_volume
-        for v in Beeper.VOLUMES:
-            act = self.m_vol.addAction(f"{v}%")
-            act.setCheckable(True)
-            act.setChecked(v == now)
-            vol_group.addAction(act)
-            act.triggered.connect(lambda _c=False, x=v: self._set_volume(x))
-            self.vol_acts[v] = act
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(10, 6, 10, 6)
+        self.vol_slider = QSlider(Qt.Horizontal)
+        self.vol_slider.setRange(0, 100)
+        self.vol_slider.setSingleStep(1)
+        self.vol_slider.setPageStep(10)
+        self.vol_slider.setMinimumWidth(160)
+        self.vol_slider.setValue(self.sound_volume)
+        self.vol_label = QLabel()
+        self.vol_label.setMinimumWidth(
+            self.vol_label.fontMetrics().horizontalAdvance("100%") + 4)
+        self.vol_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        row.addWidget(self.vol_slider, 1)
+        row.addWidget(self.vol_label)
+        self.vol_act = QWidgetAction(self.m_vol)
+        self.vol_act.setDefaultWidget(box)
+        self.m_vol.addAction(self.vol_act)
+        # a amostra toca ao soltar o controle, ou logo depois de mexer pelo
+        # teclado ou pela roda (não a cada passo do arrasto)
+        self._vol_sample = QTimer(self)
+        self._vol_sample.setSingleShot(True)
+        self._vol_sample.setInterval(250)
+        self._vol_sample.timeout.connect(lambda: self.beeper.play("on"))
+        self.vol_slider.valueChanged.connect(self._slide_volume)
+        self.vol_slider.sliderReleased.connect(self._vol_sample.start)
+        self._show_volume()
         self.act_auto = self.m_set.addAction(_("Start with system"))
         self.act_auto.setCheckable(True)
         self.act_auto.toggled.connect(self.autostart.setChecked)
@@ -20595,7 +20813,7 @@ class App(QWidget):
         self.act_site.setText(_("Project on GitHub"))
         self.act_sound.setText(_("Sound feedback on hotkey"))
         self.act_msound.setText(_("Sound when a macro turns on or off"))
-        self.m_vol.setTitle(_("Sound volume"))
+        self._show_volume()
         self.act_auto.setText(_("Start with system"))
         self.act_updates.setText(_("Check for updates on start"))
         self.act_update.setText(_("Check for updates"))
@@ -20828,15 +21046,30 @@ class App(QWidget):
         elif self.macro_sound:
             self.beeper.play(which)
 
-    def _set_volume(self, volume):
-        """Volume dos sons, e uma amostra na hora para ouvir como ficou."""
-        self.sound_volume = Beeper.clamp(volume)
+    def _show_volume(self):
+        self.vol_label.setText(f"{self.sound_volume}%" if self.sound_volume
+                               else _("Off"))
+        self.m_vol.setTitle(_("Sound volume") + f"  ({self.vol_label.text()})")
+
+    def _slide_volume(self, value):
+        """O controle mexeu: muda o volume na hora e salva; a amostra vem ao
+        soltar (ou 250 ms depois do teclado ou da roda)."""
+        self.sound_volume = Beeper.clamp(value)
         self.beeper.set_volume(self.sound_volume)
-        for v, act in getattr(self, "vol_acts", {}).items():
-            act.setChecked(v == self.sound_volume)
-        self.beeper.play("on")
+        self._show_volume()
+        if not self.vol_slider.isSliderDown():
+            self._vol_sample.start()
         if hasattr(self, "_save_timer"):
             self._save_timer.start()
+
+    def _set_volume(self, volume):
+        """Volume dos sons (0 a 100), e uma amostra para ouvir como ficou."""
+        self.vol_slider.blockSignals(True)
+        self.vol_slider.setValue(Beeper.clamp(volume))
+        self.vol_slider.blockSignals(False)
+        self._slide_volume(self.vol_slider.value())
+        self._vol_sample.stop()
+        self.beeper.play("on")
 
     def _set_macro_sound(self, on):
         self.macro_sound = bool(on)
@@ -22150,7 +22383,8 @@ class App(QWidget):
                     map(str, self._dock_size_value())),
                 "dock_command": self.dock_cmd.text().strip(),
                 "dock_account": self.dock_acct.currentData() or "",
-                "sober_accounts": [{"id": a.id, "name": a.name}
+                "sober_accounts": [{"id": a.id, "name": a.name,
+                                    "fps": a.fps}
                                    for a in self.sober_accounts],
                 "update_check": self.update_auto,
                 "update_tag": self._update_tag,
