@@ -38,7 +38,7 @@ except ImportError:
              "python3-pyside6.qtmultimedia\n"
              "  any distro:    pip install --user PySide6")
 
-VERSION = "1.16.0"
+VERSION = "1.16.1"
 HOMEPAGE = "https://github.com/gabrielmf1998/WayClick"
 
 # ------------------------------------------------------------ updates ----
@@ -11506,6 +11506,9 @@ class Conn:
         self.xsurf, self.top_x, self.tops = {}, {}, {}
         self.titles = {}
         self.keyboards = set()
+        self.pointers = {}                   # wl_pointer -> seat version
+        self.seat_ver = {}
+        self.pfocus = None                   # surface with the real pointer
         self.repeat_delay = 600
         self.focus = None                    # surface with the real focus
         self.serial = 1
@@ -11591,12 +11594,18 @@ class Conn:
             iface, q = wlstr(b, p + 4)
             if iface in ("wl_compositor", "wl_seat", "xdg_wm_base"):
                 self.kind[u32(b, q + 4)] = iface
+                if iface == "wl_seat":
+                    self.seat_ver[u32(b, q + 4)] = u32(b, q)
         elif k == "wl_compositor" and op == 0:
             self.kind[u32(b, p)] = "wl_surface"
         elif k == "wl_seat" and op == 1:
             nid = u32(b, p)
             self.kind[nid] = "wl_keyboard"
             self.keyboards.add(nid)
+        elif k == "wl_seat" and op == 0:                 # get_pointer
+            nid = u32(b, p)
+            self.kind[nid] = "wl_pointer"
+            self.pointers[nid] = self.seat_ver.get(oid, 1)
         elif k == "xdg_wm_base" and op == 2:
             nid = u32(b, p)
             self.kind[nid] = "xdg_surface"
@@ -11645,6 +11654,7 @@ class Conn:
             self.frames.pop(gone, None)
             self.kind.pop(gone, None)
             self.keyboards.discard(gone)
+            self.pointers.pop(gone, None)
             self.tops.pop(gone, None)
             self.top_x.pop(gone, None)
             self.xsurf.pop(gone, None)
@@ -11675,6 +11685,18 @@ class Conn:
                     return self._key(oid, inj["code"], 0) + b[off:off + size]
             elif op == 5:                                # repeat_info
                 self.repeat_delay = struct.unpack_from("<i", b, p + 4)[0]
+        elif k == "wl_pointer" and op in (0, 1):
+            self.serial = max(self.serial, u32(b, p))
+            self.pfocus = u32(b, p + 4) if op == 0 else None
+            inj = self.inj
+            if op == 0 and inj is not None and oid in inj["ptrs"]:
+                # the real pointer comes in over ours: ours leaves first
+                del inj["ptrs"][oid]
+                out = msg(oid, 1, struct.pack("<II", self.serial,
+                                              inj["surf"]))
+                if self.pointers.get(oid, 1) >= 5:
+                    out += msg(oid, 5)
+                return out + b[off:off + size]
         elif k == "xdg_toplevel" and op == 0:            # configure
             w, h = struct.unpack_from("<ii", b, p)
             n = u32(b, p + 8)
@@ -11695,6 +11717,11 @@ class Conn:
     def _key(self, kbd, code, state):
         return msg(kbd, 3, struct.pack("<IIII", self.serial, now_ms(),
                                        code, state))
+
+    def _center(self, top):
+        """The middle of the window, as wl_fixed (24.8) x and y."""
+        w, h, _st = self.cfg.get(top, (0, 0, []))
+        return (max(w, 2) // 2) * 256, (max(h, 2) // 2) * 256
 
     def _configure(self, top, on):
         w, h, st = self.cfg[top]
@@ -11753,17 +11780,33 @@ class Conn:
         return False
 
     def key(self, code, hold, title=None):
+        """Sends one key to the window, with the focus faked if needed.
+
+        Roblox in game takes keys only while its window has the pointer
+        too (a login text field takes them without), so the fake focus is
+        keyboard and pointer, the pointer resting in the middle of the
+        window. The program is not focused for real, so whatever it asks
+        about the cursor meanwhile is not for the compositor to apply."""
         with self.lock:
             top, surf = self.target(title)
             kbds = [k for k in self.keyboards if k in self.kind]
             if not kbds or top is None or self.dead:
                 return "none"
             inj = {"code": code, "kbds": kbds, "down": False, "top": top,
-                   "real": self.focus == surf}
+                   "surf": surf, "real": self.focus == surf, "ptrs": {}}
             fake = not inj["real"]
             self.inj = inj
             out = b""
             if fake:
+                if self.pfocus is None:      # on a surface of ours: is ours
+                    cx, cy = self._center(top)
+                    for ptr, ver in self.pointers.items():
+                        if ptr in self.kind:
+                            inj["ptrs"][ptr] = ver
+                            out += msg(ptr, 0, struct.pack(
+                                "<IIii", self.serial, surf, cx, cy))
+                            if ver >= 5:
+                                out += msg(ptr, 5)
                 for k in kbds:
                     out += msg(k, 1, struct.pack("<III", self.serial, surf, 0))
                     out += msg(k, 4, struct.pack("<IIIII", self.serial,
@@ -11808,6 +11851,13 @@ class Conn:
                         out += self._configure(top, False)
                     for k in kbds:
                         out += msg(k, 2, struct.pack("<II", self.serial, surf))
+                if fake and not self.dead:
+                    for ptr, ver in inj["ptrs"].items():
+                        if ptr in self.kind:      # no real enter came
+                            out += msg(ptr, 1, struct.pack(
+                                "<II", self.serial, surf))
+                            if ver >= 5:
+                                out += msg(ptr, 5)
                 self.inj = None
                 if out and not self.dead:
                     try:

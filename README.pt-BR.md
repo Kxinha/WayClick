@@ -965,8 +965,9 @@ O Wayland só dá tecla para a janela com foco, mas um programa que o próprio
 WayClick abre pode ser alcançado por outro caminho. O WayClick põe um relay
 pequeno entre esse programa e o KWin: toda mensagem Wayland passa por ele sem
 mudar, e na hora da tecla o relay diz só para aquele programa que ele está
-com o teclado e com a janela ativa, aperta a tecla até o programa desenhar
-dois quadros com ela, solta e tira o teclado de volta. O KWin, a barra de
+com o teclado e com o ponteiro do mouse (parado no meio da janela) e com a
+janela ativa, aperta a tecla até o programa desenhar dois quadros com ela,
+solta e tira o teclado e o ponteiro de volta. O KWin, a barra de
 tarefas e a sua janela não veem nada disso, então nada pisca, sua digitação
 nem é segurada, e a janela minimizada continua minimizada. Um programa que
 espera o compositor para desenhar (janela minimizada não ganha frame
@@ -1001,14 +1002,28 @@ todo:
 | Teclas na janela minimizada | 5 de 5, cada uma apertada e solta uma vez, sem repetição |
 | Janela ativa e minimizada vistas pelo KWin durante as teclas | sem mudança em 32 de 32 amostras |
 | Teclas digitadas na janela do usuário ao mesmo tempo | 63 de 63, na ordem, nenhuma na de prova |
+| Ponteiro na janela minimizada | entra antes de cada uma das 5 teclas e sai depois |
+| Ponteiro da janela do usuário | nunca sai dela nem volta |
 | Tecla com o foco de verdade na janela | chega uma vez (sem cópia) |
 | Globais que o programa vê, dos 7 que o KWin esconde de sandbox | 0 |
 
-Um porém honesto: esses testes provam que a tecla chega ao programa como uma
-tecla de verdade chegaria, com a janela ativa até onde o programa sabe, mas
-não o que o Roblox faz com ela dentro do jogo, que precisa de uma conta
-logada. Se um jogo ignora tecla com a janela minimizada, vai ignorar estas
-também.
+**Testado num jogo do Roblox.** Com uma conta alt logada aberta atrás do relay
+num KWin aninhado (um mapa com barra de ferramentas, outra janela ativa o
+tempo todo):
+
+| O quê | Resultado |
+|---|---|
+| Teclas de número trocando a ferramenta, janela em segundo plano | 3 de 3 |
+| Espaço fazendo o personagem pular, janela em segundo plano | 3 de 3 |
+| Teclas de número, janela minimizada | 3 de 3 |
+| Janela ativa vista pelo KWin | a outra janela, todas as vezes |
+
+Por que o ponteiro: o Roblox no jogo só aceita tecla quando a janela também
+está com o ponteiro do mouse. Só com o teclado (o que a 1.16.0 mandava) a tecla
+chegava ao Sober, um campo de texto da tela de login até digitava, mas no jogo
+nada acontecia, com qualquer tempo de aperto ou espera testado; com o ponteiro
+funcionou todas as vezes. Um teclado virtual (uinput) não ajudaria aqui, porque
+o KWin manda as teclas dele para a janela com foco como qualquer teclado.
 
 Para não emprestar foco a outros programas, abra o jogo na Doca (▣), ou reabra o
 programa como cliente X11, o que normalmente é uma variável de ambiente:
@@ -1107,9 +1122,11 @@ que ele implementa, também não tem argumento de surface. O X11 é o oposto: o
 sem estar mapeado — por isso o caminho ⌨ funciona e o ◐ precisa pedir foco
 emprestado. O caminho ◉ contorna o Wayland pelo outro lado: um programa que o
 WayClick abre se conecta a um relay em vez do KWin, e o relay pode falar pelo
-compositor só com aquele programa (`wl_keyboard.enter`, um configure do
-`xdg_toplevel` com `activated`, a tecla, `leave`), mantendo serials e frame
-callbacks coerentes com o que o KWin manda. O WayClick lê a lista de janelas pelo scripting do KWin (única coisa
+compositor só com aquele programa (`wl_pointer.enter` no meio da janela,
+`wl_keyboard.enter`, um configure do `xdg_toplevel` com `activated`, a tecla,
+os leaves), mantendo serials e frame callbacks coerentes com o que o KWin
+manda. Se o seu ponteiro de verdade passar pela janela nesse instante, o relay
+manda o leave dele antes, para o programa nunca ver dois enters. O WayClick lê a lista de janelas pelo scripting do KWin (única coisa
 que enxerga janela Wayland) e os ids X11 direto do `_NET_CLIENT_LIST` via libX11.
 
 **Modo segurar** — esse precisa de um truque. O compositor agrega o estado dos

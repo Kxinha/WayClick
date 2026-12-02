@@ -14,6 +14,9 @@ o WayClick abre as contas do Sober. Confere:
 * a tecla chega na janela minimizada, apertada e solta, sem repetição, com
   o KWin sem mudar a janela ativa nem tirar a minimizada, enquanto quem usa
   digita na dele: tudo o que se digita chega, na ordem, só lá;
+* o ponteiro entra antes de cada tecla e sai depois (o Roblox no jogo só
+  aceita a tecla com o ponteiro na janela), e a janela de quem usa não vê
+  o ponteiro dela sair nem entrar;
 * com o foco de verdade na janela, a tecla chega uma vez só;
 * fechar o relay (SIGTERM) fecha o programa e tira os sockets.
 
@@ -65,6 +68,12 @@ class W(QLabel):
     def keyReleaseEvent(s, e):
         s.note(k="key", code=e.nativeScanCode() - 8, down=0,
                rep=e.isAutoRepeat())
+
+    def enterEvent(s, e):
+        s.note(k="enter")
+
+    def leaveEvent(s, e):
+        s.note(k="leave")
 
 
 w = W("")
@@ -207,6 +216,8 @@ def main():
                        and d["Probe — Alt"]["minimized"])(wins()), 5)
         time.sleep(0.5)
         user_id = wins()["User window"]["id"]
+        u0 = len(read_log(os.path.join(rec, "user.jsonl")))
+        p0 = len(read_log(os.path.join(rec, "probe.jsonl")))
         typed, stop = [], threading.Event()
 
         def typist():
@@ -259,6 +270,16 @@ def main():
         check("all the user typed arrives, in order, only in their window",
               got == typed and K_E not in got and len(typed) >= 30,
               f"{len(got)}/{len(typed)}")
+        seq = [e["k"] if e["k"] != "key" else e["down"]
+               for e in read_log(os.path.join(rec, "probe.jsonl"))[p0:]
+               if e["k"] in ("key", "enter", "leave")]
+        check("the pointer enters the minimized window before each key and "
+              "leaves after it", seq == ["enter", 1, 0, "leave"] * 5,
+              str(seq[:12]))
+        moved = [e["k"] for e in read_log(os.path.join(rec, "user.jsonl"))[u0:]
+                 if e["k"] in ("enter", "leave")]
+        check("the user's window never sees its pointer leave or come back",
+              moved == [], str(moved))
 
         # ---- com o foco de verdade
         b.kwin.window_js("Probe — Alt", "w.minimized = false; "

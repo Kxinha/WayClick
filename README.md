@@ -943,9 +943,10 @@ that instant it does have the focus.
 Wayland gives keys only to the focused window, but a program WayClick starts
 itself can be reached another way. WayClick puts a small relay between that
 program and KWin: every Wayland message passes through it untouched, and when
-a key is due the relay tells that program alone that it has the keyboard, that
-its window is active, presses the key until the program has drawn two frames
-with it, lets it go and takes the keyboard back. KWin, the task bar and your
+a key is due the relay tells that program alone that it has the keyboard and
+the mouse pointer (resting in the middle of the window), that its window is
+active, presses the key until the program has drawn two frames with it, lets it
+go and takes the keyboard and the pointer back. KWin, the task bar and your
 window never see any of it, so nothing blinks, your typing is not held, and a
 minimized window stays minimized. A program that waits for the compositor
 before drawing (a minimized window gets no frame callbacks) is answered by the
@@ -977,14 +978,28 @@ minimized behind the relay and a typist on the user window the whole time:
 | Keys into the minimized window | 5 of 5, each pressed and released once, no auto repeat |
 | Active window and minimized state seen by KWin during the keys | unchanged in 32 of 32 samples |
 | Keys typed in the user window at the same time | 63 of 63, in order, none in the probe |
+| Pointer in the minimized window | enters before each of the 5 keys and leaves after it |
+| Pointer of the user window | never leaves it nor comes back |
 | Key with the real focus on the window | arrives once (no second copy) |
 | Globals the program sees, out of the 7 KWin keeps from sandboxes | 0 |
 
-An honest caveat: these tests prove the key reaches the program the way a
-real key would, with the window active as far as the program can tell, but
-not what Roblox does with it in game, since that needs a signed in account.
-If a game ignores keys that arrive while it is minimized, it will ignore
-these too.
+**Tested in a Roblox game.** With a signed in alt account opened behind the
+relay in a nested KWin (a place with a tool bar, another window active the
+whole time):
+
+| What | Result |
+|---|---|
+| Number keys changing the equipped tool, window in the background | 3 of 3 |
+| Space making the character jump, window in the background | 3 of 3 |
+| Number keys, window minimized | 3 of 3 |
+| Active window seen by KWin | the other window, every time |
+
+Why the pointer: Roblox in game takes keys only while its window also has
+the mouse pointer. With the keyboard alone (what 1.16.0 sent) the key reached
+Sober, a text field on the login page even typed it, but in game nothing
+happened, at any hold or wait time tried; with the pointer it worked every
+time. A virtual keyboard (uinput) would not help here, since KWin sends its
+keys to the focused window like any other keyboard.
 
 To skip the borrowed focus for other programs, open the game in the Dock (▣), or
 reopen the program as an X11 client, which usually takes one environment
@@ -1082,9 +1097,11 @@ carries a destination window and the client handles it while unfocused and
 unmapped, which is why the ⌨ path works and the ◐ one has to borrow focus.
 The ◉ path works around Wayland from the other side: a program WayClick
 starts connects to a relay instead of KWin, and the relay can speak for the
-compositor to that one program (`wl_keyboard.enter`, an `xdg_toplevel`
-configure with `activated`, the key, `leave`), keeping serials and frame
-callbacks consistent with what KWin sends.
+compositor to that one program (`wl_pointer.enter` in the middle of the
+window, `wl_keyboard.enter`, an `xdg_toplevel` configure with `activated`, the
+key, the leaves), keeping serials and frame callbacks consistent with what
+KWin sends. If your real pointer comes over the window meanwhile, the relay
+sends its own leave first, so the program never sees two enters.
 WayClick reads the window list from KWin scripting (the only thing that sees
 Wayland windows) and the X11 ids straight from `_NET_CLIENT_LIST` through
 libX11.
