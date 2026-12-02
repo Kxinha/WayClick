@@ -6,7 +6,7 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.16.0
+Version:        1.16.1
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
@@ -77,6 +77,11 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Wed Dec 02 2026 gabrielmf1998 <noreply@github.com> - 1.16.1-1
+- Send key to a window: windows WayClick opened (◉) now get the mouse
+  pointer with the keyboard for the moment of the key. Roblox in game takes
+  keys only then, so 1.16.0 reached Sober but did nothing in game; tested in
+  a Roblox game with the window in the background and minimized.
 * Tue Dec 01 2026 gabrielmf1998 <noreply@github.com> - 1.16.0-1
 - Send key to a window: windows WayClick opened itself (Sober accounts, and
   the usual Sober opened with the new Open my usual Sober button) take keys
