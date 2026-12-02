@@ -6,7 +6,7 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.14.2
+Version:        1.15.0
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
@@ -77,6 +77,12 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Tue Dec 01 2026 gabrielmf1998 <noreply@github.com> - 1.15.0-1
+- Sober accounts: a frame rate limit per account (5 to 240 FPS, or the
+  Roblox menu), written as the Roblox FramerateCap before the account opens,
+  so alt accounts can run at 30 or 10 while the main one runs at 120.
+- Settings > Sound volume is a slider from 0 (off) to 100%, on the cubic
+  curve of the PipeWire volumes, 50% by default.
 * Sun Nov 29 2026 gabrielmf1998 <noreply@github.com> - 1.14.2-1
 - The hotkey sounds play again when Notification Sounds are muted in KDE:
   they go through a QAudioSink with their own entry in the volume mixer
