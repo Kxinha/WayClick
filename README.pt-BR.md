@@ -774,11 +774,16 @@ aba Telas:
    lugares ficam como estão e o registro avisa.
 3. Ela põe as torres de antes do Pronto, aperta Pronto e segue a linha do
    tempo onda a onda, lendo o número da onda e o dinheiro na tela. Uma ação
-   espera o dinheiro antes da próxima ir. A torre desce onde o anel de
-   colocar fica branco, tentando uns pontos em volta quando ele fica
-   vermelho, e conta como posta quando o dinheiro cai. Uma melhoria abre o
-   painel da torre e aperta E ou Z só enquanto o cartão da melhoria está
-   verde.
+   espera o dinheiro antes da próxima ir. A torre é clicada no lugar dela, e
+   em uns pontos em volta enquanto continua na mão, e só conta como posta
+   quando o contador de torres embaixo (3 / 40) sobe. A cor do anel de
+   colocar não vale como prova, já que o cursor e o painel Local / Girar /
+   Cancelar são brancos e o caminho fica vermelho com uma torre na mão. Uma
+   melhoria abre o painel da torre, aperta E ou Z enquanto o cartão da
+   melhoria está verde e conta quando o dinheiro cai. Uma ação que ainda
+   falha três ondas depois da dela fica para trás.
+   Desligue o **Diálogo** nas Configurações do jogo (Jogabilidade): a caixa
+   de dicas do Comandante cobre a parte de baixo do mapa e o painel da torre.
 4. O Pular Onda é respondido sim ou não como a estratégia manda. As
    habilidades do Commander e do Hacker de uma estratégia também são usadas,
    mas ainda não foram testadas no jogo, e o Kingpin fica de fora.
