@@ -6,7 +6,7 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.17.0
+Version:        1.18.0
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
@@ -77,6 +77,12 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Sun Dec 06 2026 Kxinha <noreply@github.com> - 1.18.0-1
+- Tower Defense: strategies by wave, like Tower Defense Macro on Windows.
+  16 ready strategies with credits to their authors, placed by wave with
+  upgrades, sells, Skip wave rules, the lobby (mode, Solo, map vote),
+  Restart or Return to Lobby after the match and Reconnect.
+- The view is lined up with a photo of the strategy's map.
 * Sun Dec 06 2026 Kxinha <noreply@github.com> - 1.17.0-1
 - Sober accounts: Anti AFK per account presses Space every 10 minutes in
   that account's window while it is open, with no focus (◉ relay).
