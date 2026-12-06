@@ -14215,6 +14215,33 @@ class TdsEyes:
             return "ok"
         return None
 
+    def hand(self, x, y):
+        """Uma torre na mão: o painel Local / Girar / Cancelar que segue o
+        cursor, caixas escuras uma embaixo da outra com a tecla clara na
+        frente. Serve quando o anel some no chão (neve, chão branco)."""
+        np, k = self.np, self.s
+        x0, x1 = int(x + 10 * k), int(x + 120 * k)
+        y0, y1 = int(y + 5 * k), int(y + 180 * k)
+        a = self.rgb[max(0, y0):min(self.H, y1),
+                     max(0, x0):min(self.W, x1)].astype(np.int16)
+        if a.shape[0] < 40 * k or a.shape[1] < 60 * k:
+            return False
+        dark = ((a.max(2) < 90) & (np.ptp(a, 2) < 25)).sum(1)
+        key = (a[:, int(8 * k):int(28 * k)].min(2) > 210).sum(1)
+        # o painel é meio transparente: umas linhas falham no meio da caixa
+        dark = np.max([np.roll(dark, i) for i in (-2, -1, 0, 1, 2)], 0)
+        rows = dark >= 15 * k
+        bands, run, keyed = 0, 0, False
+        for i, on in enumerate(list(rows) + [False]):
+            if on:
+                run += 1
+                keyed = keyed or any(key[max(0, i - 3):i + 4] > 0)
+                continue
+            if 8 * k <= run <= 30 * k and keyed:
+                bands += 1
+            run, keyed = 0, False
+        return bands >= 3
+
     # ------------------------------------------------------- o lobby --
     @staticmethod
     def reddish(c):
@@ -14534,6 +14561,7 @@ class TdsRunner(TowerRunner):
               (0, 20), (0, -20))
     MIN_VOTES = 3            # quartos que concordam no alinhamento
     BAD_TRIES = 4            # voltas com o lugar inválido antes de pular
+    LATE_WAVES = 3           # ondas de atraso antes de largar uma ação
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -14627,7 +14655,7 @@ class TdsRunner(TowerRunner):
         g = s["game"]
         # depois de reconectar o lobby leva quase um minuto para carregar
         end = time.perf_counter() + max(90, self.plan["lobby_wait"])
-        clicked_play = False
+        clicked_play = 0.0
         while time.perf_counter() < end:
             e = self._eyes()
             if e.wave() or e.ready() or e.end():
@@ -14651,10 +14679,13 @@ class TdsRunner(TowerRunner):
                 self._hit(*self._eyes().pt(TDS_SOLO))
                 self._log(_("Lobby: {mode}, Solo.",
                             mode=_(g["difficulty"].capitalize())))
-                clicked_play = True
+                clicked_play = time.perf_counter()
                 end = time.perf_counter() + self.plan["lobby_wait"] + 60
                 continue
-            if clicked_play and e.menu_close():
+            # a tela do tamanho ainda fica um tempo depois do Solo; se ela
+            # (ou a do modo) continua lá depois de 10 s, o modo não abriu
+            if clicked_play and time.perf_counter() - clicked_play > 10 \
+                    and e.menu_close():
                 # o modo não abriu (trancado no nível da conta?)
                 self._log(_("Lobby: the mode {mode} did not open, maybe it "
                             "is locked on this account.",
@@ -14686,6 +14717,7 @@ class TdsRunner(TowerRunner):
         self.t0 = time.perf_counter()
         self.placed, self.ups, self.where = set(), {}, {}
         self.bad = {}            # (torre, lugar) -> voltas só com anel ruim
+        self.upfail = {}         # ação -> melhorias que não mudaram a carta
         self._log(_("Match {n} started.", n=n))
         if p["camera"]:
             self._camera()
@@ -14800,6 +14832,12 @@ class TdsRunner(TowerRunner):
                 self._log(_("{what}.", what=what))
                 return True
             if until_wave is None:
+                w = e.wave()
+                if w and w[0] >= a["wave"] + self.LATE_WAVES:
+                    # TDM espera o dinheiro; aqui também, mas não para
+                    # sempre: três ondas depois a ação já perdeu a hora
+                    self._log(_("{what}: did not go, going on.", what=what))
+                    return True
                 self._skip(self._eyes())
                 self._wait(self.TRY_S)
                 return False
@@ -14832,8 +14870,8 @@ class TdsRunner(TowerRunner):
             ring = self._ring(px, py)
             if ring is None:
                 break                   # nada na mão: sem dinheiro ainda
-            seen = ring
-            if ring != "ok":
+            seen = "bad" if ring == "maybe" else ring
+            if ring == "bad":
                 continue
             self._pclick("left")
             for _i in range(8):
@@ -14841,12 +14879,14 @@ class TdsRunner(TowerRunner):
                 e2 = self._eyes()
                 now = e2.cash()
                 if (cash is not None and now is not None and now < cash) \
-                        or (cash is None and e2.ring(px, py) is None):
+                        or (cash is None and e2.ring(px, py) is None
+                            and not e2.hand(px, py)):
                     self.placed.add((k, j))
                     self.where[(k, j)] = (dx * sc, dy * sc)
                     self._close(e2)
                     return True
-            if self._eyes().ring(px, py) is None:
+            e3 = self._eyes()
+            if e3.ring(px, py) is None and not e3.hand(px, py):
                 break                   # largou a torre sem pôr
         self._tap(self.plan["keys"]["cancel"])
         self._sleep(0.15)
@@ -14870,9 +14910,11 @@ class TdsRunner(TowerRunner):
             self._sleep(0.12)
             r = self._eyes().ring(px, py)
             if r == last:
-                return r
+                break
             last = r
-        return last
+        if r is None and self._eyes().hand(px, py):
+            return "maybe"              # na mão, o anel não se vê no chão
+        return r
 
     def _open(self, k, j, e):
         """Clica na torre e espera o painel dela: o quadro com o painel, ou
@@ -14917,6 +14959,11 @@ class TdsRunner(TowerRunner):
             self._close(e3)
             if not changed:
                 self.ups[(k, j, a["wave"], id(a))] = done
+                # a carta dizia que dava e nada mudou: umas vezes e segue,
+                # para uma leitura errada não parar a partida inteira
+                n = self.upfail[id(a)] = self.upfail.get(id(a), 0) + 1
+                if n >= self.BAD_TRIES:
+                    return None
                 return False
             done += 1
         return True

@@ -97,6 +97,17 @@ check("the photo finds how far the view moved",
 du, dv, votes = a.tds_shift(ref, other)
 check("and says so when the map is another one", votes < 3, votes)
 
+# ------------------------------------------- a torre na mão na neve --
+snow = np.full((720, 1280, 3), 232, np.uint8)
+check("snow with nothing in hand is not a tower in hand",
+      not a.TdsEyes(snow).hand(560, 418))
+for i in range(4):                       # Local, Girar, Cancelar, Rápida
+    y0 = 418 + 27 + 33 * i
+    snow[y0:y0 + 22, 573:660] = (52, 52, 54)
+    snow[y0 + 3:y0 + 19, 577:593] = 240
+check("the Local / Rotate / Cancel panel says a tower is in hand",
+      a.TdsEyes(snow).hand(560, 418))
+
 # ------------------------------------------------------- a aba --
 dock = a.DOCK()
 dock.state = "off"

@@ -721,14 +721,70 @@ the server by hand in the Dock before you press Start.
 Pause lets go of everything and stops the clock of the match with it, so the
 strategy goes on where it was.
 
+**Ready strategies, by wave.** **Ready strategies…** on the Strategy tab
+adds the 16 strategies of Tower Defense Macro 2.9.6 for Tower Defense
+Simulator, one or all of them, each with the credits of who made it (shown
+under the notes, with the YouTube and guide links when it has them). They
+work the way that macro plays them, by wave instead of by time:
+
+| Strategy | Map | Mode | Strategy by | Gain an hour |
+|---|---|---|---|---|
+| Beginner Coins Strat NST | Gilded Path | Easy | Trix | 4000 coins |
+| Beginner Coins Strat | U-Turn | Intermediate | SirLuxi | 1530 coins |
+| Black Spot Exchange (Operator Variation) | Black Spot Exchange | Molten | Its_mia | 7200 coins |
+| Black Spot Exchange Coins Grind | Black Spot Exchange | Molten | Its_mia | 7200 coins |
+| Dead Ahead XP + Coins Farming | Dead Ahead | Easy | | 4300 coins |
+| Frost Simplicity | Simplicity | Frost | Rainy | 5000 to 8000 coins, 100 gems |
+| Gems Grind V2, Gems Grind V2 NST | Wretched Front | Frost | SirLuxi | 1000 gems |
+| Gems Suicide Grind, Gems Suicide Grind NST | Wretched Front | Frost | SirLuxi | 1000 gems |
+| Simplicity All in One (Evo Variation) | Simplicity | Fallen | Sphrine | 5000 coins |
+| Simplicity Coins Grind V2 | Simplicity | Fallen | SakNight | 5000 coins |
+| Simplicity Coins Strat | Simplicity | Molten | SirLuxi | 3700 coins |
+| Simplicity Coins Strat (Assassin Variation) | Simplicity | Fallen | Its_mia | 5000 coins |
+| Simplicity Fallen (All In One XP Farm) | Simplicity | Fallen | Sphrine | 5000 coins |
+| U-Turn (All In One XP Farm) | U-Turn | Molten | | 3000 coins |
+
+SirLuxi recorded them for Tower Defense Macro. The towers of slots 1 to 5
+show next to the credits: equip the same ones in the game, in the same
+slots.
+
+A strategy by wave reads the game screen and needs none of the Screens
+pictures:
+
+1. In the main lobby it presses PLAY, the mode of the strategy and Solo, and
+   then Ready in the map vote. The map comes from the vote, as in Tower
+   Defense Macro without VIP or a private server, so open your private server
+   (the game link of Settings) to get the right map every time.
+2. When the match loads it lines up the camera, then compares the view with
+   a small photo of the map that comes with the strategy. Your character
+   spawns at a slightly different spot each match and the camera follows it,
+   so the photo tells how far every spot moved. When the photo does not match
+   (another map), the spots are used as they are and the log says so.
+3. It places the towers that go before Ready, presses Ready and follows the
+   timeline wave by wave, reading the wave number and the cash on the screen.
+   An action waits for the cash before the next one goes. A tower goes down
+   where the placement ring is white, trying a few points around the spot
+   when it is red, and counts as placed when the cash drops. An upgrade opens
+   the tower panel and presses E or Z only while the upgrade card is green.
+4. Skip wave is answered yes or no as the strategy says. The Commander
+   and Hacker abilities of a strategy are used too, but they have not been
+   tried in the game yet, and Kingpin is left alone.
+5. At the end it plays again or restarts, as the strategy says, and the
+   Disconnected message of Roblox is answered with Reconnect.
+
+These strategies are not edited on the tab, since their spots are places in
+the view of Tower Defense Macro, but **Export…** shares them like any other.
+
 This was measured against a fake tower defense game in a nested KWin
 (`tests/t_tower_kwin.py`): two matches, with the game crashing in the second
 one and opening again by its `roblox://` link, and the view at 20 frames a
 second, each capture of a 960×540 Dock taking 2.9 ms, about 7% of a core for
-WayClick and 4% for the KWin of the Dock. It has not been tried against
-Tower Defense Simulator itself yet, and no ready strategies come with
-WayClick. Check the rules of the game first, since many online games ban
-automated farming.
+WayClick and 4% for the KWin of the Dock. The strategies by wave were played
+in Tower Defense Simulator itself, in Sober in a nested KWin with a test
+account: placing, upgrading, Ready, Skip wave, defeat, Restart, Return to
+Lobby and the lobby. Reconnect, a victory and the Commander, Hacker and DJ
+abilities were not played there yet. Check the rules of the game first, since
+many online games ban automated farming.
 
 ### Sober accounts
 

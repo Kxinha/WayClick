@@ -734,14 +734,71 @@ abra o servidor à mão na Doca antes de apertar Iniciar.
 Pausar solta tudo e para o relógio da partida junto, então a estratégia
 continua de onde estava.
 
+**Estratégias prontas, por onda.** **Estratégias prontas…** na aba
+Estratégia põe as 16 estratégias do Tower Defense Macro 2.9.6 para o Tower
+Defense Simulator, uma ou todas, cada uma com os créditos de quem fez
+(debaixo das notas, com os links do YouTube e do guia quando tem). Elas
+funcionam como aquele macro joga, por onda em vez de por tempo:
+
+| Estratégia | Mapa | Modo | Estratégia de | Ganho por hora |
+|---|---|---|---|---|
+| Beginner Coins Strat NST | Gilded Path | Fácil | Trix | 4000 moedas |
+| Beginner Coins Strat | U-Turn | Intermediário | SirLuxi | 1530 moedas |
+| Black Spot Exchange (Operator Variation) | Black Spot Exchange | Derretido | Its_mia | 7200 moedas |
+| Black Spot Exchange Coins Grind | Black Spot Exchange | Derretido | Its_mia | 7200 moedas |
+| Dead Ahead XP + Coins Farming | Dead Ahead | Fácil | | 4300 moedas |
+| Frost Simplicity | Simplicity | Frost | Rainy | 5000 a 8000 moedas, 100 gemas |
+| Gems Grind V2, Gems Grind V2 NST | Wretched Front | Frost | SirLuxi | 1000 gemas |
+| Gems Suicide Grind, Gems Suicide Grind NST | Wretched Front | Frost | SirLuxi | 1000 gemas |
+| Simplicity All in One (Evo Variation) | Simplicity | Caído | Sphrine | 5000 moedas |
+| Simplicity Coins Grind V2 | Simplicity | Caído | SakNight | 5000 moedas |
+| Simplicity Coins Strat | Simplicity | Derretido | SirLuxi | 3700 moedas |
+| Simplicity Coins Strat (Assassin Variation) | Simplicity | Caído | Its_mia | 5000 moedas |
+| Simplicity Fallen (All In One XP Farm) | Simplicity | Caído | Sphrine | 5000 moedas |
+| U-Turn (All In One XP Farm) | U-Turn | Derretido | | 3000 moedas |
+
+O SirLuxi gravou elas para o Tower Defense Macro. As torres dos espaços 1 a
+5 aparecem junto dos créditos: equipe as mesmas no jogo, nos mesmos espaços.
+
+Uma estratégia por onda lê a tela do jogo e não precisa de nenhuma imagem da
+aba Telas:
+
+1. No lobby principal ela aperta JOGAR, o modo da estratégia e Solo, e
+   depois Pronto na votação do mapa. O mapa vem da votação, como no Tower
+   Defense Macro sem VIP nem servidor privado, então abra o seu servidor
+   privado (o link do jogo nos Ajustes) para cair sempre no mapa certo.
+2. Quando a partida carrega ela alinha a câmera e compara a vista com uma
+   foto pequena do mapa que vem com a estratégia. O personagem nasce num
+   lugar um pouco diferente a cada partida e a câmera segue ele, então a
+   foto diz quanto cada lugar andou. Quando a foto não bate (outro mapa), os
+   lugares ficam como estão e o registro avisa.
+3. Ela põe as torres de antes do Pronto, aperta Pronto e segue a linha do
+   tempo onda a onda, lendo o número da onda e o dinheiro na tela. Uma ação
+   espera o dinheiro antes da próxima ir. A torre desce onde o anel de
+   colocar fica branco, tentando uns pontos em volta quando ele fica
+   vermelho, e conta como posta quando o dinheiro cai. Uma melhoria abre o
+   painel da torre e aperta E ou Z só enquanto o cartão da melhoria está
+   verde.
+4. O Pular Onda é respondido sim ou não como a estratégia manda. As
+   habilidades do Commander e do Hacker de uma estratégia também são usadas,
+   mas ainda não foram testadas no jogo, e o Kingpin fica de fora.
+5. No fim ela joga de novo ou recomeça, como a estratégia manda, e o aviso
+   Desconectado do Roblox é respondido com Reconectar.
+
+Essas estratégias não se editam na aba, já que os lugares delas são pontos
+da vista do Tower Defense Macro, mas **Exportar…** compartilha elas como
+qualquer outra.
+
 Isso foi medido contra um tower defense de mentira num KWin aninhado
 (`tests/t_tower_kwin.py`): duas partidas, com o jogo caindo na segunda e
 abrindo de novo pelo link `roblox://`, e a visão a 20 quadros por segundo,
 cada captura de uma Doca de 960×540 levando 2,9 ms, uns 7% de um núcleo
-para o WayClick e 4% para o KWin da Doca. Ainda não foi testado no Tower
-Defense Simulator de verdade, e nenhuma estratégia pronta vem com o
-WayClick. Confira as regras do jogo antes, já que muitos jogos online banem
-farm automático.
+para o WayClick e 4% para o KWin da Doca. As estratégias por onda foram
+jogadas no Tower Defense Simulator de verdade, no Sober dentro de um KWin
+aninhado com uma conta de teste: colocar, melhorar, Pronto, Pular Onda,
+derrota, Reiniciar, Voltar ao Lobby e o lobby. Reconectar, uma vitória e as
+habilidades do Commander, Hacker e DJ ainda não foram jogados ali. Confira as
+regras do jogo antes, já que muitos jogos online banem farm automático.
 
 ### Contas do Sober
 
