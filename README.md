@@ -788,8 +788,9 @@ second, each capture of a 960×540 Dock taking 2.9 ms, about 7% of a core for
 WayClick and 4% for the KWin of the Dock. The strategies by wave were played
 in Tower Defense Simulator itself, in Sober in a nested KWin with a test
 account: placing, upgrading, Ready, Skip wave, defeat, Restart, Return to
-Lobby and the lobby. Reconnect, a victory and the Commander, Hacker and DJ
-abilities were not played there yet. Check the rules of the game first, since
+Lobby, the lobby and a whole Easy match won to wave 20 and back to the
+lobby. Reconnect and the Commander, Hacker and DJ abilities were not played
+there yet. Check the rules of the game first, since
 many online games ban automated farming.
 
 ### Sober accounts
