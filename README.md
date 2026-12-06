@@ -53,7 +53,8 @@ running as root.
 - **Sober accounts** open more copies of Sober next to your usual one, each
   with its own Roblox sign-in, settings and network, so a second account
   plays at the same time as the first, on the desktop or in the Dock, each
-  with its own frame rate limit (alts at 30 or 10 FPS, the main at 120)
+  with its own frame rate limit (alts at 30 or 10 FPS, the main at 120) and
+  an optional Anti AFK that presses Space every 10 minutes with no focus
 - **Send key to a window** feeds a list of up to 8 windows each its own key
   and interval; Sober accounts (and your usual Sober, when WayClick opens it),
   X11 and Dock windows get it with no focus change, even minimized, and other
@@ -83,7 +84,7 @@ running as root.
 
 ### Packages
 
-Grab one from [the latest release](https://github.com/gabrielmf1998/WayClick/releases/latest):
+Grab one from [the latest release](https://github.com/Kxinha/WayClick/releases/latest):
 
 | | |
 |---|---|
@@ -108,7 +109,7 @@ lists them as optional.
 ### One command
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/gabrielmf1998/WayClick/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Kxinha/WayClick/main/install.sh | bash
 ```
 
 It detects your distro, installs PySide6, sets up the `uinput` module and its
@@ -165,7 +166,7 @@ which works immediately and asks for no password.
 **Run it**
 
 ```bash
-git clone https://github.com/gabrielmf1998/WayClick.git
+git clone https://github.com/Kxinha/WayClick.git
 cd WayClick
 python3 wayclick.py
 ```
@@ -767,6 +768,13 @@ menu saved. The FPS fast flag (`DFIntTaskSchedulerTargetFps`) is not used:
 since September 2025 Roblox ignores fast flags outside
 [its allowlist](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569),
 and that one is not on it.
+
+**Anti AFK** (the box next to the limit) presses Space in the window of that
+account every 10 minutes while it is open, through the same relay as Send key
+(◉): no focus, even minimized, and your mouse and keyboard are never touched.
+Roblox kicks a player after 20 idle minutes, so an alt parked in a game stays
+in. The first Space comes 10 minutes after the account opens. It works for
+accounts opened on the desktop (the Dock has no relay).
 
 How it works. Each account runs Sober in a network of its own, made by
 `pasta`, where the 127.0.0.1 port of your usual Sober does not exist, and no

@@ -4,7 +4,7 @@ import base64, binascii, ctypes, fcntl, glob, grp, hashlib, json, math, os, pwd
 import array, collections, random, re, select
 import shlex, shutil, socket, struct
 import signal, subprocess, sys, tempfile, threading, time, unicodedata
-import urllib.request, wave
+import urllib.error, urllib.parse, urllib.request, wave
 
 try:
     from PySide6.QtCore import (Qt, QEvent, QObject, QPointF, QRectF, QSize,
@@ -38,18 +38,27 @@ except ImportError:
              "python3-pyside6.qtmultimedia\n"
              "  any distro:    pip install --user PySide6")
 
-VERSION = "1.16.1"
-HOMEPAGE = "https://github.com/gabrielmf1998/WayClick"
+VERSION = "1.17.0"
+HOMEPAGE = "https://github.com/Kxinha/WayClick"
 
 # ------------------------------------------------------------ updates ----
 # Quem instalou por pacote ou pelo install.sh não descobre que saiu versão nova
 # a não ser abrindo o repositório. O projeto vive no GitHub e no GitLab, e os
 # dois respondem "qual é a última release" sem autenticação — tenta um, cai no
 # outro, porque nem sempre a release sai nos dois ao mesmo tempo.
+#
+# Até a 1.16.1 as fontes usavam o nome antigo das contas, e a troca de nome
+# quebrou as duas: o GitLab redireciona o caminho antigo para uma URL torta
+# (".../permalink/latest(/)/(/suffix_path)", 404), e a API do GitHub só
+# deixa 60 perguntas por hora por IP sem login. Agora: (1) a página
+# releases/latest do GitHub, que não é API, não tem esse limite e responde
+# com um redirect para .../tag/vX (basta ler o Location); (2) o GitLab pelo
+# id do projeto, que nunca muda com o nome; (3) a API do GitHub pelo id do
+# repositório, idem.
 UPDATE_SOURCES = (
-    "https://api.github.com/repos/gabrielmf1998/WayClick/releases/latest",
-    "https://gitlab.com/api/v4/projects/gabriel17166%2FWayClick/"
-    "releases/permalink/latest",
+    "https://github.com/Kxinha/WayClick/releases/latest",
+    "https://gitlab.com/api/v4/projects/85452591/releases/permalink/latest",
+    "https://api.github.com/repositories/1335975461/releases/latest",
 )
 UPDATE_EVERY = 24 * 3600      # a resposta fica em cache; o aviso, esse é toda vez
 AUTO_UPDATE_CHECK = True      # os testes desligam: a suíte não pode depender de rede
@@ -81,8 +90,38 @@ class UpdateCheck(QObject):
     def start(self):
         threading.Thread(target=self._run, daemon=True).start()
 
+    @staticmethod
+    def _tag_page(url, timeout):
+        """(tag, link) pelo redirect da página releases/latest do GitHub,
+        sem seguir o redirect (o Location já diz a tag), ou None."""
+        class NoFollow(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *a, **k):
+                return None
+        opener = urllib.request.build_opener(NoFollow)
+        req = urllib.request.Request(
+            url, method="HEAD", headers={"User-Agent": f"WayClick/{VERSION}"})
+        try:
+            with opener.open(req, timeout=timeout) as fh:
+                where = fh.geturl()
+        except urllib.error.HTTPError as e:
+            where = e.headers.get("Location") or ""
+        m = re.search(r"/releases/tag/([^/?#]+)$", where or "")
+        if not m:
+            return None
+        tag = urllib.parse.unquote(m.group(1)).strip()
+        return tag, urllib.parse.urljoin(url, where)
+
     def _run(self):
         for url in UPDATE_SOURCES:
+            if "/api" not in url:
+                try:
+                    got = self._tag_page(url, self.TIMEOUT)
+                except Exception:        # noqa: BLE001
+                    got = None
+                if got:
+                    self.done.emit(*got)
+                    return
+                continue
             try:
                 req = urllib.request.Request(
                     url, headers={"User-Agent": f"WayClick/{VERSION}",
@@ -12403,6 +12442,12 @@ def sober_installed():
 # por segundo com o ponteiro mexendo): -1 deu 59,9 (a tela da caixa é de
 # 60 Hz), 30 deu 29,9 e 10 deu 10,0, valores que o menu do Roblox não tem.
 SOBER_FPS_CHOICES = (5, 10, 15, 20, 30, 45, 60, 90, 120, 144, 165, 240)
+# Anti AFK: o Roblox derruba quem fica 20 minutos parado. Com a opção ligada,
+# a conta aberta recebe um Espaço a cada 10 minutos pelo relay (◉), sem foco
+# e sem mexer no que o usuário está fazendo.
+SOBER_AFK_EVERY_S = 600
+SOBER_AFK_RETRY_S = 30           # o relay ainda não estava pronto
+SOBER_AFK_KEY = 57               # Espaço (evdev)
 SOBER_FPS_MAX = 1000
 
 
@@ -12508,7 +12553,8 @@ def normalize_sober_accounts(raw):
         name = " ".join(str(a.get("name") or "").split())[:40]
         seen.add(acc_id)
         out.append({"id": acc_id, "name": name or acc_id,
-                    "fps": sober_fps(a.get("fps"))})
+                    "fps": sober_fps(a.get("fps")),
+                    "afk": a.get("afk") is True})
         if len(out) >= SOBER_ACCOUNTS_MAX:
             break
     return out
@@ -12526,9 +12572,13 @@ class SoberAccount:
     sempre, que está na rede do computador.
     """
 
-    def __init__(self, acc_id, name, fps=0):
+    def __init__(self, acc_id, name, fps=0, afk=False):
         self.id, self.name = acc_id, name
         self.fps = sober_fps(fps)        # 0: o limite do menu do Roblox
+        self.afk = bool(afk)             # Espaço a cada 10 min, aberta
+        self.afk_next = 0.0              # monotonic do próximo (0: armar)
+        self.afk_busy = False            # um Espaço a caminho
+        self.afk_sent = 0
         self.fps_reset = False           # tirou o limite: volta ao padrão
         self.proc = None                 # o Popen do último launch()
         self.started = 0.0
@@ -12670,6 +12720,14 @@ class SoberAccount:
         threading.Thread(target=p.wait, daemon=True,
                          name="wayclick-sober-account").start()
         return p
+
+    def afk_press(self):
+        """Um Espaço na janela desta conta pelo relay dela. (ok, motivo)."""
+        ans = RelayClient.key(relay_paths(self.id)[1], SOBER_AFK_KEY,
+                              RELAY_HOLD_S)
+        if ans is None:
+            return False, "closed"
+        return bool(ans.get("ok")), "" if ans.get("ok") else "not ready"
 
     def log_tail(self, n=400):
         try:
@@ -14162,6 +14220,12 @@ TRANSLATIONS = {
         'Sound volume': 'Volume dos sons',
         'Off': 'Desligado',
         'Frame rate limit:': 'Limite de FPS:',
+        'Anti AFK': 'Anti AFK',
+        'While this account is open, WayClick presses Space in its window every 10 minutes, with no focus and even minimized, so Roblox does not kick it for being idle (it kicks after 20 minutes).':
+            'Enquanto esta conta está aberta, o WayClick aperta Espaço na janela dela a cada 10 minutos, sem foco e mesmo minimizada, para o Roblox não derrubar por inatividade (ele derruba depois de 20 minutos).',
+        '{name} gets Space every 10 minutes while it is open, with no focus.':
+            '{name} recebe Espaço a cada 10 minutos enquanto está aberta, sem foco.',
+        'Anti AFK is off for {name}.': 'Anti AFK desligado em {name}.',
         'No limit (Roblox menu)': 'Sem limite (menu do Roblox)',
         '{n} FPS': '{n} FPS',
         'The Maximum Frame Rate of Roblox for this account, set before Sober opens. A low limit on alt accounts leaves the CPU and GPU for the main one. No limit keeps what the Roblox menu says.':
@@ -20351,6 +20415,8 @@ class SoberPage(QWidget):
         self.fps_label = QLabel()
         self.fps = QComboBox()
         self.fps.activated.connect(self._fps_picked)
+        self.afk = QCheckBox()
+        self.afk.toggled.connect(self._afk_toggled)
         self.status = QLabel("")
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -20371,6 +20437,8 @@ class SoberPage(QWidget):
         fps_row = QHBoxLayout()
         fps_row.addWidget(self.fps_label)
         fps_row.addWidget(self.fps)
+        fps_row.addSpacing(16)
+        fps_row.addWidget(self.afk)
         fps_row.addStretch()
         col = QVBoxLayout(self)
         col.addWidget(self.hint)
@@ -20400,7 +20468,8 @@ class SoberPage(QWidget):
 
     def _text(self, acc):
         name = acc.name + (f"  · {_('{n} FPS', n=acc.fps)}" if acc.fps
-                           else "")
+                           else "") + (f"  · {_('Anti AFK')}" if acc.afk
+                                       else "")
         if acc.id in self._closing:
             return _("{name} (closing…)", name=name)
         if acc.id in self.open_ids:
@@ -20434,6 +20503,10 @@ class SoberPage(QWidget):
                                 and acc.id not in self._closing)
         self.fps.setEnabled(acc is not None)
         self.fps_label.setEnabled(acc is not None)
+        self.afk.setEnabled(acc is not None)
+        self.afk.blockSignals(True)
+        self.afk.setChecked(acc is not None and acc.afk)
+        self.afk.blockSignals(False)
         want = acc.fps if acc is not None else 0
         if self.fps.currentData() != want:
             self._fill_fps(want)
@@ -20471,6 +20544,44 @@ class SoberPage(QWidget):
                       _("{name} opens with the frame rate of the Roblox "
                         "menu.", name=acc.name))
         self.changed.emit()
+
+    def _afk_toggled(self, on):
+        acc = self.selected()
+        if acc is None or acc.afk == bool(on):
+            return
+        acc.afk, acc.afk_next = bool(on), 0.0
+        self.fill(select=acc.id)
+        if on:
+            self._say(_("{name} gets Space every 10 minutes while it is "
+                        "open, with no focus.", name=acc.name))
+        else:
+            self._say(_("Anti AFK is off for {name}.", name=acc.name))
+        self.changed.emit()
+
+    def _afk_tick(self, acc, now, is_open):
+        """Agenda e manda o Espaço do anti AFK desta conta."""
+        if not (acc.afk and is_open):
+            acc.afk_next = 0.0
+            return
+        if not acc.afk_next:
+            acc.afk_next = now + SOBER_AFK_EVERY_S   # 10 min depois de abrir
+            return
+        if now < acc.afk_next or acc.afk_busy:
+            return
+        acc.afk_busy = True
+
+        def press():
+            try:
+                ok, _why = acc.afk_press()
+            except Exception:            # noqa: BLE001
+                ok = False
+            if ok:
+                acc.afk_sent += 1
+            acc.afk_next = time.monotonic() + (
+                SOBER_AFK_EVERY_S if ok else SOBER_AFK_RETRY_S)
+            acc.afk_busy = False
+        threading.Thread(target=press, daemon=True,
+                         name="wayclick-sober-afk").start()
 
     @staticmethod
     def _fatal_of(acc):
@@ -20529,6 +20640,8 @@ class SoberPage(QWidget):
                     del self._closing[acc.id]
                     self._say(_("{name} did not close. Close its window.",
                                 name=acc.name), True)
+        for acc in self.accounts:
+            self._afk_tick(acc, now, acc.id in opened)
         moved = opened != self.open_ids
         self.open_ids = opened
         for i, acc in enumerate(self.accounts):
@@ -20707,6 +20820,12 @@ class SoberPage(QWidget):
                 "Roblox menu says.")
         self.fps.setToolTip(tip)
         self.fps_label.setToolTip(tip)
+        self.afk.setText(_("Anti AFK"))
+        self.afk.setToolTip(_(
+            "While this account is open, WayClick presses Space in its "
+            "window every 10 minutes, with no focus and even minimized, so "
+            "Roblox does not kick it for being idle (it kicks after 20 "
+            "minutes)."))
         self._fill_fps(self.selected().fps if self.selected() else 0)
         self.fill()
 
@@ -21054,7 +21173,7 @@ class App(QWidget):
 
         # --- as contas do Sober (a página delas e o combo Conta da Doca) ---
         self.sober_accounts = [
-            SoberAccount(d["id"], d["name"], d["fps"])
+            SoberAccount(d["id"], d["name"], d["fps"], d["afk"])
             for d in normalize_sober_accounts(cfg.get("sober_accounts"))]
 
         # --- a Doca: o jogo numa tela só do WayClick ---
@@ -23370,7 +23489,7 @@ class App(QWidget):
                 "dock_command": self.dock_cmd.text().strip(),
                 "dock_account": self.dock_acct.currentData() or "",
                 "sober_accounts": [{"id": a.id, "name": a.name,
-                                    "fps": a.fps}
+                                    "fps": a.fps, "afk": a.afk}
                                    for a in self.sober_accounts],
                 "update_check": self.update_auto,
                 "update_tag": self._update_tag,

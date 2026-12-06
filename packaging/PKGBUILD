@@ -1,10 +1,10 @@
-# Maintainer: gabrielmf1998 <noreply@github.com>
+# Maintainer: Kxinha <noreply@github.com>
 pkgname=wayclick
-pkgver=1.16.1
+pkgver=1.17.0
 pkgrel=1
 pkgdesc="Autoclicker for Wayland, using /dev/uinput"
 arch=('any')
-url="https://github.com/gabrielmf1998/WayClick"
+url="https://github.com/Kxinha/WayClick"
 license=('MIT')
 depends=('python>=3.9' 'pyside6')
 optdepends=('python-numpy: screen steps, find an image or a pixel color'

@@ -54,7 +54,8 @@ compositor e sem nada rodando como root.
 - **Contas do Sober** abrem mais cópias do Sober ao lado da de sempre, cada
   uma com login do Roblox, configurações e rede próprios, então uma segunda
   conta joga ao mesmo tempo que a primeira, na área de trabalho ou na Doca,
-  cada uma com seu limite de FPS (alts em 30 ou 10, a principal em 120)
+  cada uma com seu limite de FPS (alts em 30 ou 10, a principal em 120) e
+  um Anti AFK opcional que aperta Espaço a cada 10 minutos sem foco
 - **Mandar tecla para uma janela** alimenta uma lista de até 8 janelas, cada
   uma com sua tecla e intervalo; as contas do Sober (e o seu Sober de
   sempre, quando o WayClick abre), janelas X11 e da Doca recebem sem mexer no
@@ -85,7 +86,7 @@ compositor e sem nada rodando como root.
 
 ### Pacotes
 
-Pegue um na [release mais recente](https://github.com/gabrielmf1998/WayClick/releases/latest):
+Pegue um na [release mais recente](https://github.com/Kxinha/WayClick/releases/latest):
 
 | | |
 |---|---|
@@ -110,7 +111,7 @@ opcionais.
 ### Um comando
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/gabrielmf1998/WayClick/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Kxinha/WayClick/main/install.sh | bash
 ```
 
 Ele detecta sua distro, instala o PySide6, prepara o módulo `uinput` e a regra
@@ -167,7 +168,7 @@ funciona na hora e não pede senha.
 **Rodando**
 
 ```bash
-git clone https://github.com/gabrielmf1998/WayClick.git
+git clone https://github.com/Kxinha/WayClick.git
 cd WayClick
 python3 wayclick.py
 ```
@@ -780,6 +781,13 @@ o que o menu do Roblox salvou. A fast flag de FPS
 ignora as fast flags fora da
 [lista permitida](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569),
 e ela não está lá.
+
+**Anti AFK** (a caixa ao lado do limite) aperta Espaço na janela daquela conta
+a cada 10 minutos enquanto ela está aberta, pelo mesmo relay do Mandar tecla
+(◉): sem foco, mesmo minimizada, e sem tocar no seu mouse e teclado. O Roblox
+derruba quem fica 20 minutos parado, então uma alt parada num jogo continua
+nele. O primeiro Espaço vem 10 minutos depois de a conta abrir. Vale para
+contas abertas na área de trabalho (a Doca não tem relay).
 
 Como funciona. Cada conta roda o Sober numa rede só dela, feita pelo
 `pasta`, onde a porta do 127.0.0.1 do seu Sober de sempre não existe, e
