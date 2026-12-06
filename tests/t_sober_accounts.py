@@ -284,10 +284,16 @@ got = norm([{"id": "1A2B3C4D", "name": "  Friend   one "},
             {"id": "00000002", "name": "x" * 60},
             {"id": "00000003", "name": "c"}, {"id": "00000004", "name": "d"}])
 check("the list keeps 8 hex ids, short names, no repeats, 4 at most",
-      got == [{"id": "1a2b3c4d", "name": "Friend one", "fps": 0},
-              {"id": "00000001", "name": "00000001", "fps": 0},
-              {"id": "00000002", "name": "x" * 40, "fps": 0},
-              {"id": "00000003", "name": "c", "fps": 0}], str(got))
+      got == [{"id": "1a2b3c4d", "name": "Friend one", "fps": 0, "afk": False},
+              {"id": "00000001", "name": "00000001", "fps": 0, "afk": False},
+              {"id": "00000002", "name": "x" * 40, "fps": 0, "afk": False},
+              {"id": "00000003", "name": "c", "fps": 0, "afk": False}],
+      str(got))
+got = [d["afk"] for d in norm([{"id": f"0000000{k}", "name": "n", "afk": v}
+                               for k, v in enumerate(
+                                   (True, "yes", 1, None))])]
+check("anti AFK is on only for a real true", got == [True, False, False,
+                                                     False], str(got))
 check("and anything else is an empty list",
       norm(None) == [] and norm({"id": "1a2b3c4d"}) == [] and norm("x") == [])
 got = [d["fps"] for d in norm([{"id": f"0000000{k}", "name": "n", "fps": v}
@@ -763,6 +769,78 @@ check("a limit from the config that is not in the list shows too",
 acc.fps = 0
 page.fill()
 
+# -------------------------------------------------------------- anti AFK --
+check("Anti AFK is a box next to the limit, off by default",
+      page.afk.text() == "Anti AFK" and page.afk.isEnabled()
+      and not page.afk.isChecked() and not acc.afk)
+n = len(changed)
+page.afk.setChecked(True)
+check("ticking it turns it on for the account, saves and says so",
+      acc.afk and len(changed) == n + 1
+      and page.list.item(0).text() == "Best friend  · Anti AFK"
+      and page.status.text() == "Best friend gets Space every 10 minutes "
+      "while it is open, with no focus.", page.status.text())
+# um relay falso no lugar do da conta: anota cada tecla
+os.makedirs(a.relay_dir(), mode=0o700, exist_ok=True)
+afk_ctl = a.relay_paths(acc.id)[1]
+afk_keys = []
+afk_srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+afk_srv.bind(afk_ctl)
+afk_srv.listen(4)
+
+
+def afk_serve():
+    import threading
+    def loop():
+        while True:
+            try:
+                c, _ = afk_srv.accept()
+            except OSError:
+                return
+            req = json.loads(c.makefile().readline())
+            afk_keys.append(req)
+            c.sendall(b'{"ok": true, "ms": 1}\n')
+            c.close()
+    threading.Thread(target=loop, daemon=True).start()
+
+
+afk_serve()
+t0 = 1000.0
+page._afk_tick(acc, t0, False)
+check("closed, nothing is armed", acc.afk_next == 0 and not afk_keys)
+page._afk_tick(acc, t0, True)
+check("open, the first Space is 10 minutes later",
+      acc.afk_next == t0 + 600 and not afk_keys)
+page._afk_tick(acc, t0 + 599, True)
+time.sleep(0.2)
+check("not before", not afk_keys)
+acc.afk_next = time.monotonic() - 1
+page._afk_tick(acc, time.monotonic(), True)
+for _i in range(50):
+    if afk_keys and not acc.afk_busy:
+        break
+    time.sleep(0.05)
+check("then Space goes to the account's relay, and the next is 10 min on",
+      len(afk_keys) == 1 and afk_keys[0].get("op") == "key"
+      and afk_keys[0].get("code") == 57 and acc.afk_sent == 1
+      and 590 < acc.afk_next - time.monotonic() <= 600, str(afk_keys))
+afk_srv.close()
+os.remove(afk_ctl)
+acc.afk_next = time.monotonic() - 1
+page._afk_tick(acc, time.monotonic(), True)
+for _i in range(50):
+    if not acc.afk_busy:
+        break
+    time.sleep(0.05)
+check("no relay: tries again in 30 s",
+      acc.afk_sent == 1 and 20 < acc.afk_next - time.monotonic() <= 30)
+page._afk_tick(acc, time.monotonic(), False)
+check("closing disarms it", acc.afk_next == 0)
+page.afk.setChecked(False)
+check("unticking turns it off",
+      not acc.afk and page.list.item(0).text() == "Best friend"
+      and page.status.text() == "Anti AFK is off for Best friend.")
+
 if HAVE_PASTA:
     acc.prepare()
     with open(os.path.join(acc.data(), "fail"), "w") as fh:
@@ -937,7 +1015,8 @@ with open(a.CFG) as fh:
     cfg = json.load(fh)
 check("accounts and the Dock account are saved",
       cfg.get("sober_accounts") == [{"id": w.sober_accounts[0].id,
-                                     "name": "Second", "fps": 0}]
+                                     "name": "Second", "fps": 0,
+                                     "afk": False}]
       and cfg.get("dock_account") == w.sober_accounts[0].id,
       str({k: cfg.get(k) for k in ("sober_accounts", "dock_account")}))
 

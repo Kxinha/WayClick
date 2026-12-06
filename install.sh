@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# WayClick installer — https://github.com/gabrielmf1998/WayClick
+# WayClick installer — https://github.com/Kxinha/WayClick
 #
-#   curl -fsSL https://raw.githubusercontent.com/gabrielmf1998/WayClick/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Kxinha/WayClick/main/install.sh | bash
 #
 # Installs to ~/.local (no root needed for the app itself). sudo is used only
 # for the distro packages, the uinput udev rule and the 'input' group — each
 # step tells you what it is about to run.
 set -euo pipefail
 
-REPO="https://github.com/gabrielmf1998/WayClick"
-RAW="https://raw.githubusercontent.com/gabrielmf1998/WayClick/main"
+REPO="https://github.com/Kxinha/WayClick"
+RAW="https://raw.githubusercontent.com/Kxinha/WayClick/main"
 APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/wayclick"
 BIN_DIR="$HOME/.local/bin"
 DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"

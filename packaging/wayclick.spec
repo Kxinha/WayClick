@@ -6,12 +6,12 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.16.1
+Version:        1.17.0
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
 License:        MIT
-URL:            https://github.com/gabrielmf1998/WayClick
+URL:            https://github.com/Kxinha/WayClick
 Source0:        %{name}-%{version}.tar.gz
 
 BuildArch:      noarch
@@ -77,6 +77,12 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Sun Dec 06 2026 Kxinha <noreply@github.com> - 1.17.0-1
+- Sober accounts: Anti AFK per account presses Space every 10 minutes in
+  that account's window while it is open, with no focus (◉ relay).
+- Update check works again after the GitHub and GitLab accounts were
+  renamed: it reads the GitHub releases page (no API rate limit) and asks
+  GitLab and the GitHub API by id, which a rename cannot break.
 * Wed Dec 02 2026 gabrielmf1998 <noreply@github.com> - 1.16.1-1
 - Send key to a window: windows WayClick opened (◉) now get the mouse
   pointer with the keyboard for the moment of the key. Roblox in game takes

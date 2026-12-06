@@ -35,9 +35,9 @@ Recommends: python3-pyside6.qtmultimedia, python3-numpy, python3-gi,
  gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-pipewire,
  gstreamer1.0-plugins-base
 Suggests: passt
-Maintainer: gabrielmf1998 <noreply@github.com>
+Maintainer: Kxinha <noreply@github.com>
 Installed-Size: $SIZE
-Homepage: https://github.com/gabrielmf1998/WayClick
+Homepage: https://github.com/Kxinha/WayClick
 Description: Autoclicker for Wayland, using /dev/uinput
  An autoclicker that works on Wayland. It creates a virtual mouse in the
  kernel through /dev/uinput, so its clicks arrive as real input with no X11,
