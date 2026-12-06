@@ -14010,7 +14010,30 @@ class TdsEyes:
     def _white(self, a, lo=185):
         a = a.astype(self.np.int16)
         mn, mx = a.min(2), a.max(2)
-        return (mn >= lo) & (mx - mn < 40)
+        # cinza neutro: as faixas de luz bege ou azulada do fundo têm 30+
+        return (mn >= lo) & (mx - mn < 20)
+
+    def _open_white(self, m):
+        """Tira o claro do fundo que encosta na borda da região (faixas de
+        luz atrás do "Onda", neve). As letras do jogo têm contorno escuro,
+        então o branco delas não chega à borda."""
+        np = self.np
+        bg = np.zeros_like(m)
+        bg[0, :], bg[-1, :], bg[:, 0], bg[:, -1] = \
+            m[0, :], m[-1, :], m[:, 0], m[:, -1]
+        if not bg.any():
+            return m
+        for _i in range(m.shape[0] + m.shape[1]):
+            g = bg.copy()
+            g[1:] |= bg[:-1]
+            g[:-1] |= bg[1:]
+            g[:, 1:] |= bg[:, :-1]
+            g[:, :-1] |= bg[:, 1:]
+            g &= m
+            if (g == bg).all():
+                break
+            bg = g
+        return m & ~bg
 
     def _line(self, m):
         """Só as linhas do texto mais alto (o maior bloco de linhas)."""
@@ -14071,7 +14094,7 @@ class TdsEyes:
         a = self.rgb[y0:y1, x0:x1]
         if not a.size:
             return ""
-        m = self._line(self._white(a))
+        m = self._line(self._open_white(self._white(a)))
         bank = _tds_bank()[font]
         out = []
         for gx0, gy0, gx1, gy1 in self._glyphs(m, max(4, int(6 * self.s))):
@@ -14217,30 +14240,38 @@ class TdsEyes:
 
     def hand(self, x, y):
         """Uma torre na mão: o painel Local / Girar / Cancelar que segue o
-        cursor, caixas escuras uma embaixo da outra com a tecla clara na
-        frente. Serve quando o anel some no chão (neve, chão branco)."""
+        cursor, com as teclas claras (R, Q...) uma embaixo da outra a uns
+        33 px. Serve quando o anel some no chão (neve, chão branco) e não
+        liga para a cor das caixas (ficam vermelhas sobre o caminho)."""
         np, k = self.np, self.s
-        x0, x1 = int(x + 10 * k), int(x + 120 * k)
-        y0, y1 = int(y + 5 * k), int(y + 180 * k)
-        a = self.rgb[max(0, y0):min(self.H, y1),
-                     max(0, x0):min(self.W, x1)].astype(np.int16)
-        if a.shape[0] < 40 * k or a.shape[1] < 60 * k:
+        x0, x1 = int(x + 8 * k), int(x + 48 * k)
+        y0, y1 = int(y + 5 * k), int(y + 190 * k)
+        a = self.rgb[max(0, y0):min(self.H, y1), max(0, x0):min(self.W, x1)]
+        if a.shape[0] < 60 * k or a.shape[1] < 30 * k:
             return False
-        dark = ((a.max(2) < 90) & (np.ptp(a, 2) < 25)).sum(1)
-        key = (a[:, int(8 * k):int(28 * k)].min(2) > 210).sum(1)
-        # o painel é meio transparente: umas linhas falham no meio da caixa
-        dark = np.max([np.roll(dark, i) for i in (-2, -1, 0, 1, 2)], 0)
-        rows = dark >= 15 * k
-        bands, run, keyed = 0, 0, False
-        for i, on in enumerate(list(rows) + [False]):
-            if on:
+        # tecla clara dentro de caixa escura: a linha tem as duas coisas
+        # (na neve, entre as caixas, tudo é claro e não conta)
+        box = (a.max(2) < 140).sum(1) >= 10 * k
+        light = np.where(box, (a.min(2) > 205).sum(1), 0)
+        # a letra preta corta a tecla em umas linhas: tapa buracos de 1
+        light = np.maximum(light, np.minimum(np.roll(light, 1),
+                                             np.roll(light, -1)))
+        mids, run = [], 0
+        for i, n in enumerate(list(light) + [0]):
+            if n >= 4:
                 run += 1
-                keyed = keyed or any(key[max(0, i - 3):i + 4] > 0)
                 continue
-            if 8 * k <= run <= 30 * k and keyed:
-                bands += 1
-            run, keyed = 0, False
-        return bands >= 3
+            if 7 * k <= run <= 24 * k:
+                mids.append(i - run / 2.0)
+            run = 0
+        # três teclas seguidas no passo do painel
+        steps = [b - a_ for a_, b in zip(mids, mids[1:])]
+        good = 0
+        for st in steps:
+            good = good + 1 if 26 * k <= st <= 40 * k else 0
+            if good >= 2:
+                return True
+        return False
 
     # ------------------------------------------------------- o lobby --
     @staticmethod
@@ -14598,6 +14629,7 @@ class TdsRunner(TowerRunner):
         return f.to_global(px, py) if f is not None else (px, py)
 
     def _move(self, px, py):
+        self.cur = (px, py)
         x, y = self._g(px, py)
         if self.mouse is not None:
             # o Roblox só volta a seguir o cursor absoluto depois de um
@@ -14618,7 +14650,13 @@ class TdsRunner(TowerRunner):
         return x + dx, y + dy
 
     def _close(self, e):
-        """Fecha o painel de uma torre: o X ao lado da barra Vender."""
+        """Fecha o painel de uma torre: o X ao lado da barra Vender. Uma
+        torre que ficou na mão volta com Cancelar antes de qualquer clique."""
+        cur = getattr(self, "cur", None)
+        if cur and e.hand(*cur):
+            self._tap(self.plan["keys"]["cancel"])
+            self._sleep(0.2 * self.k)
+            e = self._eyes()
         bar = e.sell_bar()
         if bar:
             self._hit(bar[0] - 17 * e.s, (bar[1] + bar[3]) / 2.0)
@@ -14658,7 +14696,7 @@ class TdsRunner(TowerRunner):
         clicked_play = 0.0
         while time.perf_counter() < end:
             e = self._eyes()
-            if e.wave() or e.ready() or e.end():
+            if e.wave() or e.ready() or e.end() or e.skip():
                 return True                 # já está numa partida
             at = e.vote()
             if at:
@@ -14707,7 +14745,8 @@ class TdsRunner(TowerRunner):
             w = e.wave()
             # a primeira partida pode já estar no meio; as outras começam
             # do zero (o Pronto na tela ou a onda 0), não no fim da última
-            if not e.end() and (e.ready() or (w and (n == 1 or w[0] == 0))):
+            if not e.end() and (e.ready() or (w and (n == 1 or w[0] == 0))
+                                or (n == 1 and e.skip())):
                 break
             if time.perf_counter() > end:
                 self._log(_("The match did not start in {n} s, starting "
@@ -14878,9 +14917,11 @@ class TdsRunner(TowerRunner):
                 self._sleep(0.15)
                 e2 = self._eyes()
                 now = e2.cash()
-                if (cash is not None and now is not None and now < cash) \
-                        or (cash is None and e2.ring(px, py) is None
-                            and not e2.hand(px, py)):
+                # posta: a torre saiu da mão (sem anel e sem o painel Local
+                # / Girar / Cancelar) e o dinheiro caiu, quando dá para ler;
+                # só o dinheiro engana (a leitura erra, matar dá dinheiro)
+                gone = e2.ring(px, py) is None and not e2.hand(px, py)
+                if gone and (cash is None or now is None or now < cash):
                     self.placed.add((k, j))
                     self.where[(k, j)] = (dx * sc, dy * sc)
                     self._close(e2)
