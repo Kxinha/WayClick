@@ -6,7 +6,7 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.18.0
+Version:        1.18.1
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
@@ -77,6 +77,11 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Sun Dec 06 2026 Kxinha <noreply@github.com> - 1.18.1-1
+- Tower Defense: a tower counts as placed only when the tower count goes
+  up, an upgrade only when the cash drops; the ring color is no longer
+  trusted. Wave and cash are read on light maps, a tower in hand is seen on
+  any ground, late actions keep trying. Won a whole Easy match in game.
 * Sun Dec 06 2026 Kxinha <noreply@github.com> - 1.18.0-1
 - Tower Defense: strategies by wave, like Tower Defense Macro on Windows.
   16 ready strategies with credits to their authors, placed by wave with
