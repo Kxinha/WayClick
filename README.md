@@ -762,10 +762,16 @@ pictures:
    (another map), the spots are used as they are and the log says so.
 3. It places the towers that go before Ready, presses Ready and follows the
    timeline wave by wave, reading the wave number and the cash on the screen.
-   An action waits for the cash before the next one goes. A tower goes down
-   where the placement ring is white, trying a few points around the spot
-   when it is red, and counts as placed when the cash drops. An upgrade opens
-   the tower panel and presses E or Z only while the upgrade card is green.
+   An action waits for the cash before the next one goes. A tower is clicked
+   on its spot, then on a few points around it while it stays in hand, and
+   counts as placed only when the tower count at the bottom (3 / 40) goes up.
+   The color of the placement ring is not trusted, since the cursor and the
+   Local / Rotate / Cancel panel are white and the path turns red while a
+   tower is in hand. An upgrade opens the tower panel, presses E or Z while
+   the upgrade card is green and counts when the cash drops. An action still
+   failing three waves after its own is left behind.
+   Turn off **Dialogue** in the game Settings (Gameplay): the Commander's tips
+   box covers the bottom of the map and the tower panel.
 4. Skip wave is answered yes or no as the strategy says. The Commander
    and Hacker abilities of a strategy are used too, but they have not been
    tried in the game yet, and Kingpin is left alone.

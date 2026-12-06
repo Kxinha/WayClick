@@ -13937,6 +13937,7 @@ TDS_GLYPHS = {
 }
 TDS_WAVE_ROI = (300, 55, 470, 105)      # "1 / 20" debaixo de "Onda:"
 TDS_CASH_ROI = (888, 638, 1010, 668)    # "$1,234" ao lado da nota verde
+TDS_COUNT_ROI = (888, 676, 960, 704)    # "8 / 40" torres no mapa
 TDS_READY = (690, 128)                  # o botão Pronto (verde, largo)
 TDS_SKIP_YES = (680, 172)               # Pular Onda?: o quadrado verde
 TDS_SKIP_NO = (727, 172)                # e o vermelho ao lado
@@ -14119,6 +14120,14 @@ class TdsEyes:
                 return int(a), int(b) if b.isdigit() else 0
         return None
 
+    def towers(self):
+        """Quantas torres estão no mapa, do "8 / 40" (a barra não está nos
+        modelos da fonte do dinheiro, então vem "840")."""
+        t = self.read(TDS_COUNT_ROI, "cash")
+        if len(t) >= 3 and t.isdigit() and t.endswith("40"):
+            return int(t[:-2])
+        return None
+
     def cash(self):
         t = self.read(TDS_CASH_ROI, "cash")
         t = t.lstrip("$")
@@ -14215,28 +14224,6 @@ class TdsEyes:
             return None
         b = a[:hh * 4, :ww * 8].reshape(4, hh, 8, ww, 3).mean((1, 3))
         return b.astype(np.float32)
-
-    def ring(self, x, y):
-        """Ao colocar uma torre, o círculo pequeno em volta da base sob o
-        cursor: "ok" (branco, o lugar vale), "bad" (vermelho) ou None."""
-        np = self.np
-        r1 = 32 * self.s
-        x0, y0 = max(0, int(x - r1)), max(0, int(y - r1))
-        x1, y1 = min(self.W, int(x + r1) + 1), min(self.H, int(y + r1) + 1)
-        a = self.rgb[y0:y1, x0:x1].astype(np.int16)
-        if not a.size:
-            return None
-        yy, xx = np.mgrid[y0:y1, x0:x1]
-        d = np.hypot(xx - x, yy - y)
-        m = (d >= 8 * self.s) & (d < r1)
-        c = a[m]
-        white = int((c.min(1) > 215).sum())
-        red = int(((c[:, 0] > 190) & (c[:, 1] < 90) & (c[:, 2] < 90)).sum())
-        if red > 60 * self.s * self.s and red > white:
-            return "bad"
-        if white > 40 * self.s * self.s and red < white * 0.3:
-            return "ok"
-        return None
 
     def hand(self, x, y):
         """Uma torre na mão: o painel Local / Girar / Cancelar que segue o
@@ -14592,6 +14579,7 @@ class TdsRunner(TowerRunner):
               (0, 20), (0, -20))
     MIN_VOTES = 3            # quartos que concordam no alinhamento
     BAD_TRIES = 4            # voltas com o lugar inválido antes de pular
+    LATE_S = 20.0            # e uns segundos tentando, mesmo atrasada
     LATE_WAVES = 3           # ondas de atraso antes de largar uma ação
 
     def __init__(self, *a, **kw):
@@ -14757,6 +14745,7 @@ class TdsRunner(TowerRunner):
         self.placed, self.ups, self.where = set(), {}, {}
         self.bad = {}            # (torre, lugar) -> voltas só com anel ruim
         self.upfail = {}         # ação -> melhorias que não mudaram a carta
+        self.fail_t = {}         # ação -> quando ela falhou a primeira vez
         self._log(_("Match {n} started.", n=n))
         if p["camera"]:
             self._camera()
@@ -14872,7 +14861,9 @@ class TdsRunner(TowerRunner):
                 return True
             if until_wave is None:
                 w = e.wave()
-                if w and w[0] >= a["wave"] + self.LATE_WAVES:
+                t0 = self.fail_t.setdefault(id(a), time.perf_counter())
+                if w and w[0] >= a["wave"] + self.LATE_WAVES \
+                        and time.perf_counter() - t0 > self.LATE_S:
                     # TDM espera o dinheiro; aqui também, mas não para
                     # sempre: três ondas depois a ação já perdeu a hora
                     self._log(_("{what}: did not go, going on.", what=what))
@@ -14896,7 +14887,8 @@ class TdsRunner(TowerRunner):
         if not t["on"]:
             return None
         self._close(e)
-        cash = self._eyes().cash()
+        e0 = self._eyes()
+        cash, count = e0.cash(), e0.towers()
         x, y = self._spot_px(k, j, e)
         self._move(x, y)
         self._tap(KEYS[str(k + 1)])
@@ -14906,28 +14898,34 @@ class TdsRunner(TowerRunner):
         for dx, dy in self.SPIRAL:
             px, py = x + dx * sc, y + dy * sc
             self._move(px, py)
-            ring = self._ring(px, py)
-            if ring is None:
+            self._sleep(0.12)
+            if not self._hand_at(px, py):
                 break                   # nada na mão: sem dinheiro ainda
-            seen = "bad" if ring == "maybe" else ring
-            if ring == "bad":
-                continue
+            # a cor do anel não prova nada (o cursor e o painel são
+            # brancos, o caminho fica vermelho com a torre na mão, na água
+            # nem aparece a torre); clicar num lugar ruim não custa nada no
+            # jogo, então a prova é o clique: sai da mão e o dinheiro cai
+            seen = "bad"
             self._pclick("left")
-            for _i in range(8):
+            for _i in range(5):
                 self._sleep(0.15)
                 e2 = self._eyes()
-                now = e2.cash()
-                # posta: a torre saiu da mão (sem anel e sem o painel Local
-                # / Girar / Cancelar) e o dinheiro caiu, quando dá para ler;
-                # só o dinheiro engana (a leitura erra, matar dá dinheiro)
-                gone = e2.ring(px, py) is None and not e2.hand(px, py)
-                if gone and (cash is None or now is None or now < cash):
+                if e2.hand(px, py):
+                    continue
+                # o contador de torres é a prova; sem ele, o dinheiro
+                n2 = e2.towers()
+                if count is not None and n2 is not None:
+                    ok = n2 > count
+                else:
+                    now = e2.cash()
+                    ok = cash is None or now is None or now < cash
+                if ok:
                     self.placed.add((k, j))
                     self.where[(k, j)] = (dx * sc, dy * sc)
                     self._close(e2)
                     return True
-            e3 = self._eyes()
-            if e3.ring(px, py) is None and not e3.hand(px, py):
+            if not self._hand_at(px, py):
+                seen = None
                 break                   # largou a torre sem pôr
         self._tap(self.plan["keys"]["cancel"])
         self._sleep(0.15)
@@ -14943,19 +14941,10 @@ class TdsRunner(TowerRunner):
                 return None
         return False
 
-    def _ring(self, px, py):
-        """O anel sob o cursor, lido até duas vezes seguidas iguais: o
-        quadro da captura chega um pouco depois do movimento."""
-        last = "?"
-        for _i in range(5):
-            self._sleep(0.12)
-            r = self._eyes().ring(px, py)
-            if r == last:
-                break
-            last = r
-        if r is None and self._eyes().hand(px, py):
-            return "maybe"              # na mão, o anel não se vê no chão
-        return r
+    def _hand_at(self, px, py):
+        """A torre na mão, lida duas vezes (o quadro chega atrasado)."""
+        return self._eyes().hand(px, py) or (
+            self._sleep(0.12) or self._eyes().hand(px, py))
 
     def _open(self, k, j, e):
         """Clica na torre e espera o painel dela: o quadro com o painel, ou
@@ -14990,13 +14979,25 @@ class TdsRunner(TowerRunner):
                 self._close(e2)
                 self.ups[(k, j, a["wave"], id(a))] = done
                 return False
-            before = e2.card_sig()
+            before, cash = e2.card_sig(), e2.cash()
             self._tap(key)
-            self._sleep(0.4 * self.k)
-            e3 = self._eyes()
-            after = e3.card_sig()
-            changed = before is None or after is None or \
-                float(abs(after - before).mean()) > 6.0
+            # a prova é o dinheiro que cai (o preço da melhoria); sem ler o
+            # dinheiro, a carta da melhoria que muda para a próxima
+            changed = False
+            for _i in range(6):
+                self._sleep(0.15)
+                e3 = self._eyes()
+                now = e3.cash()
+                if cash is not None and now is not None:
+                    if now < cash:
+                        changed = True
+                        break
+                    continue
+                after = e3.card_sig()
+                if before is None or after is None or \
+                        float(abs(after - before).mean()) > 6.0:
+                    changed = True
+                    break
             self._close(e3)
             if not changed:
                 self.ups[(k, j, a["wave"], id(a))] = done
