@@ -13942,6 +13942,17 @@ TDS_SKIP_YES = (680, 172)               # Pular Onda?: o quadrado verde
 TDS_SKIP_NO = (727, 172)                # e o vermelho ao lado
 TDS_CLOSE = (1250, 706)                 # um canto sem nada: fecha o painel
 TDS_END_BTNS = (593, 554, 730)          # y dos dois botões do fim, x deles
+TDS_PLAY = (640, 555)                   # JOGAR, no lobby principal
+TDS_VOTE = (640, 550)                   # Pronto (0/1) da sala de votação
+TDS_VOTE_INV = (448, 550)               # Inventário, laranja, à esquerda
+TDS_VOTE_VETO = (830, 550)              # Veto, vermelho, à direita
+TDS_MENU_X = ((1243, 30), (910, 35))    # o X das telas de modo e tamanho
+TDS_SOLO = (497, 297)                   # Solo, na tela do tamanho
+# os modos de Sobrevivência na grade da tela de modo (Fácil é o grande)
+TDS_MODES = {"easy": (255, 300), "casual": (570, 230),
+             "intermediate": (845, 230), "molten": (1120, 230),
+             "fallen": (640, 380), "frost": (1050, 380),
+             "hardcore": (372, 580), "void": (965, 580)}
 
 
 def _tds_bank():
@@ -14204,6 +14215,69 @@ class TdsEyes:
             return "ok"
         return None
 
+    # ------------------------------------------------------- o lobby --
+    @staticmethod
+    def reddish(c):
+        """Vermelho com texto branco por cima (Veto, o X das telas)."""
+        return c[0] > 180 and c[0] - c[1] > 60 and c[0] - c[2] > 60
+
+    @staticmethod
+    def orange(c):
+        return c[0] > 170 and 110 < c[1] < 190 and c[2] < 110
+
+    def vote(self):
+        """A sala de votação do mapa: o ponto do Pronto (0/1), entre o
+        Inventário laranja e o Veto vermelho."""
+        x, y = TDS_VOTE
+        if self.green(self.mean((x - 50, y - 10, x + 80, y + 10))) \
+                and self.orange(self.mean((TDS_VOTE_INV[0] - 50, y - 10,
+                                           TDS_VOTE_INV[0] + 60, y + 10))) \
+                and self.reddish(self.mean((TDS_VOTE_VETO[0] - 50, y - 10,
+                                            TDS_VOTE_VETO[0] + 60, y + 10))):
+            return self.pt(TDS_VOTE)
+        return None
+
+    def play(self):
+        """O JOGAR verde do lobby principal (sem o laranja da votação)."""
+        x, y = TDS_PLAY
+        if self.green(self.mean((x - 80, y - 12, x + 80, y + 12))) \
+                and not self.orange(self.mean((TDS_VOTE_INV[0] - 50,
+                                               TDS_VOTE[1] - 10,
+                                               TDS_VOTE_INV[0] + 60,
+                                               TDS_VOTE[1] + 10))):
+            return self.pt(TDS_PLAY)
+        return None
+
+    def menu_close(self):
+        """O X vermelho no alto de uma tela do lobby (modo ou tamanho)."""
+        for p in TDS_MENU_X:
+            c = self.mean((p[0] - 12, p[1] - 8, p[0] + 12, p[1] + 8))
+            if self.reddish(c):
+                return self.pt(p)
+        return None
+
+    def disconnected(self):
+        """O aviso Desconectado do Roblox (painel cinza no meio): o ponto
+        do botão branco Reconectar, ou None."""
+        np = self.np
+        cx, cy = self.W // 2, self.H // 2
+        r = int(130 * self.s)
+        x0, y0 = max(0, cx - int(180 * self.s)), max(0, cy - int(120 * self.s))
+        a = self.rgb[y0:cy + r, x0:cx + int(180 * self.s)].astype(np.int16)
+        if not a.size:
+            return None
+        mn, mx = a.min(2), a.max(2)
+        gray = ((mx - mn) < 10) & (mn > 45) & (mx < 85)
+        if gray.mean() < 0.45:
+            return None
+        white = mn > 225
+        rows = np.where(white.sum(1) >= int(120 * self.s))[0]
+        if rows.size < int(15 * self.s):
+            return None
+        y = int(rows.mean())
+        xs = np.where(white[y])[0]
+        return x0 + int(xs.mean()), y0 + y
+
     def end(self):
         """A tela de fim: ("defeat"|"victory", ponto do botão cinza da
         esquerda, ponto do verde da direita) ou None."""
@@ -14389,13 +14463,30 @@ def _tds_edges(gray, h):
     return np.hypot(gx, gy)
 
 
+def _tds_phase(A, B):
+    """Correlação de fase: (dx, dy) de A para B, em pixels."""
+    np = _numpy()
+    win = np.outer(np.hanning(A.shape[0]), np.hanning(A.shape[1]))
+    R = np.fft.fft2(B * win) * np.conj(np.fft.fft2(A * win))
+    R /= np.abs(R) + 1e-6
+    r = np.fft.ifft2(R).real
+    iy, ix = np.unravel_index(int(np.argmax(r)), r.shape)
+    if iy > r.shape[0] // 2:
+        iy -= r.shape[0]
+    if ix > r.shape[1] // 2:
+        ix -= r.shape[1]
+    return int(ix), int(iy)
+
+
 def tds_shift(ref_gray, rgb, h=200):
-    """Quanto a vista de agora está deslocada da referência (a imagem do
-    mapa de quando a estratégia foi gravada): (du, dv, nota), du e dv em
+    """Quanto a vista de agora está deslocada da referência (a foto do
+    mapa de quando a estratégia foi gravada): (du, dv, votos), du e dv em
     alturas de tela. O personagem nasce cada vez num lugar um pouco
     diferente e a câmera segue ele; isto acha o desvio pela imagem
     (correlação de fase das bordas), sem ler a memória do jogo. O alto e o
-    baixo (a interface) ficam de fora."""
+    baixo (a interface) ficam de fora. Votos: quantos dos 4 quartos da
+    imagem acham o mesmo desvio que ela inteira (2 px). Nas 16 estratégias,
+    mapas diferentes nunca passaram de 2, então 3 ou 4 é o mesmo mapa."""
     np = _numpy()
     gray = rgb.astype(np.float32) @ np.array([0.299, 0.587, 0.114],
                                              np.float32)
@@ -14405,18 +14496,17 @@ def tds_shift(ref_gray, rgb, h=200):
 
     def mid(x):
         c = x.shape[1] // 2
-        m = x[r0:r1, c - cw // 2:c + cw // 2]
-        return m * np.outer(np.hanning(m.shape[0]), np.hanning(m.shape[1]))
-    F, G = np.fft.fft2(mid(a)), np.fft.fft2(mid(b))
-    R = G * np.conj(F)
-    R /= np.abs(R) + 1e-6
-    r = np.fft.ifft2(R).real
-    iy, ix = np.unravel_index(int(np.argmax(r)), r.shape)
-    if iy > r.shape[0] // 2:
-        iy -= r.shape[0]
-    if ix > r.shape[1] // 2:
-        ix -= r.shape[1]
-    return ix / h, iy / h, float(r.max() / (r.std() + 1e-9))
+        return x[r0:r1, c - cw // 2:c + cw // 2]
+    A, B = mid(a), mid(b)
+    dx, dy = _tds_phase(A, B)
+    h2, w2, m = A.shape[0] // 2, A.shape[1] // 2, 10
+    votes = 0
+    for y in (0, h2 - m):
+        for x in (0, w2 - m):
+            qx, qy = _tds_phase(A[y:y + h2 + m, x:x + w2 + m],
+                                B[y:y + h2 + m, x:x + w2 + m])
+            votes += abs(qx - dx) <= 2 and abs(qy - dy) <= 2
+    return dx / h, dy / h, votes
 
 
 def tds_ref_gray(b64):
@@ -14442,7 +14532,7 @@ class TdsRunner(TowerRunner):
     SPIRAL = ((0, 0), (8, 0), (-8, 0), (0, 8), (0, -8), (12, 12),
               (-12, 12), (12, -12), (-12, -12), (20, 0), (-20, 0),
               (0, 20), (0, -20))
-    MIN_SCORE = 6.0          # nota mínima do alinhamento pela imagem
+    MIN_VOTES = 3            # quartos que concordam no alinhamento
     BAD_TRIES = 4            # voltas com o lugar inválido antes de pular
 
     def __init__(self, *a, **kw):
@@ -14467,7 +14557,12 @@ class TdsRunner(TowerRunner):
             self._report(cap.error or _("Screen sharing stopped."))
             raise _TowerStop()
         self.frame = frames[0]
-        return TdsEyes(frames[0].rgb)
+        e = TdsEyes(frames[0].rgb)
+        at = e.disconnected()
+        if at is not None:
+            self._hit(*at)
+            raise _Jump("reconnect")
+        return e
 
     def _g(self, px, py):
         """Pixel do quadro -> posição da Doca (lógica)."""
@@ -14519,6 +14614,57 @@ class TdsRunner(TowerRunner):
             return False
         self._end(result)
         return True
+
+    def _lobby(self):
+        """Do lobby principal até a partida: JOGAR, o modo da estratégia,
+        Solo e o Pronto da sala de votação (o mapa vem do sorteio; o
+        certo só dá para escolher com VIP ou num servidor privado, como no
+        Tower Defense Macro). Um macro de lobby ou botões capturados, se a
+        estratégia tiver, vão no lugar disto."""
+        s = self.plan["strategy"]
+        if self.plan.get("lobby_steps") or s["lobby"]:
+            return super()._lobby()
+        g = s["game"]
+        # depois de reconectar o lobby leva quase um minuto para carregar
+        end = time.perf_counter() + max(90, self.plan["lobby_wait"])
+        clicked_play = False
+        while time.perf_counter() < end:
+            e = self._eyes()
+            if e.wave() or e.ready() or e.end():
+                return True                 # já está numa partida
+            at = e.vote()
+            if at:
+                self._say(_("Lobby: map vote…"))
+                self._hit(*at)
+                self._log(_("Lobby: pressed Ready in the map vote."))
+                return True
+            at = e.play()
+            if at and not clicked_play:
+                self._say(_("Lobby: choosing {mode}…",
+                            mode=_(g["difficulty"].capitalize())))
+                self._hit(*at)
+                self._wait(2.5 * self.k)
+                tile = TDS_MODES.get(g["difficulty"].lower(),
+                                     TDS_MODES["easy"])
+                self._hit(*self._eyes().pt(tile))
+                self._wait(2.5 * self.k)
+                self._hit(*self._eyes().pt(TDS_SOLO))
+                self._log(_("Lobby: {mode}, Solo.",
+                            mode=_(g["difficulty"].capitalize())))
+                clicked_play = True
+                end = time.perf_counter() + self.plan["lobby_wait"] + 60
+                continue
+            if clicked_play and e.menu_close():
+                # o modo não abriu (trancado no nível da conta?)
+                self._log(_("Lobby: the mode {mode} did not open, maybe it "
+                            "is locked on this account.",
+                            mode=_(g["difficulty"].capitalize())))
+                self._hit(*e.menu_close())
+                raise _TowerStop()
+            self._wait(1.0)
+        self._log(_("The lobby did not show up in {n} s.",
+                    n=self.plan["lobby_wait"]))
+        return False
 
     def _wave_match(self):
         p, s = self.plan, self.plan["strategy"]
@@ -14619,8 +14765,8 @@ class TdsRunner(TowerRunner):
         if ref is None:
             return
         e = self._eyes()
-        du, dv, score = tds_shift(ref, e.rgb)
-        if score >= self.MIN_SCORE and abs(du) < 0.2 and abs(dv) < 0.2:
+        du, dv, votes = tds_shift(ref, e.rgb)
+        if votes >= self.MIN_VOTES and abs(du) < 0.2 and abs(dv) < 0.2:
             self.d = (du, dv)
             self._log(_("View lined up with the map picture: moved "
                         "{x:+.0f}, {y:+.0f} px.", x=du * e.H, y=dv * e.H))
@@ -19080,6 +19226,20 @@ TRANSLATIONS = {
             "baixo",
         "{tower} #{n}: no valid place around the spot, skipped.":
             "{tower} #{n}: nenhum lugar válido em volta, pulada.",
+        "Lobby: map vote…":
+            "Lobby: votação do mapa…",
+        "Lobby: pressed Ready in the map vote.":
+            "Lobby: apertou Pronto na votação do mapa.",
+        "Lobby: choosing {mode}…":
+            "Lobby: escolhendo {mode}…",
+        "Lobby: {mode}, Solo.":
+            "Lobby: {mode}, Solo.",
+        "Lobby: the mode {mode} did not open, maybe it is locked on this account.":
+            "Lobby: o modo {mode} não abriu, talvez esteja trancado nesta conta.",
+        "The lobby did not show up in {n} s.":
+            "O lobby não apareceu em {n} s.",
+        "Void":
+            "Núcleo do Vazio",
         "Add all {n}":
             "Pôr todas as {n}",
         "Ready strategies…":
