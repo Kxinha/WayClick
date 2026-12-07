@@ -153,6 +153,16 @@ for i in range(4):                       # Local, Girar, Cancelar, Rápida
 check("the Local / Rotate / Cancel panel says a tower is in hand",
       a.TdsEyes(snow).hand(560, 418))
 
+# ------------------------------------- "Você não pode colocar aqui" --
+grass = np.full((720, 1280, 3), (70, 140, 60), np.uint8)
+grass[100:300, 520:760] = (240, 90, 90)          # o caminho vermelho
+check("the red path is not a can't-place line",
+      a.TdsEyes(grass).nope() == 0)
+for y0 in (124, 144):
+    grass[y0:y0 + 6, 565:715] = (230, 20, 20)
+check("each can't-place line is counted",
+      a.TdsEyes(grass).nope() == 2, a.TdsEyes(grass).nope())
+
 # ------------------------------------------------------- a aba --
 dock = a.DOCK()
 dock.state = "off"

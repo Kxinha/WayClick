@@ -804,8 +804,11 @@ para o WayClick e 4% para o KWin da Doca. As estratégias por onda foram
 jogadas no Tower Defense Simulator de verdade, no Sober dentro de um KWin
 aninhado com uma conta de teste: colocar, melhorar, Pronto, Pular Onda,
 derrota, Reiniciar, Voltar ao Lobby, o lobby e uma partida inteira no Fácil
-vencida até a onda 20 e de volta ao lobby. Reconectar e as habilidades do
-Commander, Hacker e DJ ainda não foram jogados ali. Confira as
+vencida até a onda 20 e de volta ao lobby. Reconectar também, duas vezes,
+depois do Roblox derrubar a conta parada e depois de cortar a rede da conta de
+teste no meio da partida, as duas vezes de volta ao lobby e numa partida nova
+sozinho. As habilidades do Commander, Hacker e DJ ainda não foram jogadas ali
+(a conta de teste não tem essas torres). Confira as
 regras do jogo antes, já que muitos jogos online banem farm automático.
 
 ### Contas do Sober
