@@ -751,18 +751,32 @@ slots.
 A strategy by wave reads the game screen and needs none of the Screens
 pictures:
 
-1. In the main lobby it presses PLAY, the mode of the strategy and Solo, and
-   then Ready in the map vote. The map comes from the vote, as in Tower
-   Defense Macro without VIP or a private server, so open your private server
-   (the game link of Settings) to get the right map every time.
-2. When the match loads it lines up the camera, then compares the view with
-   a small photo of the map that comes with the strategy. Your character
-   spawns at a slightly different spot each match and the camera follows it,
-   so the photo tells how far every spot moved. When the photo does not match
-   (another map), it looks at the photos of your other strategies: one of the
-   same mode made for the map that came up plays this match instead, and the
-   chosen one is back for the next match. When none matches, the spots are
-   used as they are and the log says so.
+1. In the main lobby it presses PLAY, the mode of the strategy and Solo. In
+   the vote room it walks up to the boards (jumping, so it does not sit in
+   the toy train that crosses the way) and tells the maps apart by the
+   thumbnail on each board. A map with a strategy of the same mode gets the
+   vote: it walks to that board and presses E when the game's **E Vote**
+   prompt belongs to it. With none, it uses **Veto** (one per room) and looks
+   at the four new ones. Still none, it votes for a board it does not know
+   yet to learn which map it is. Learned thumbnails stay in
+   `~/.local/share/wayclick/tds-boards.json`, so the vote gets better every
+   match. Alone in the room, your vote picks the map.
+2. When the match loads it lines up the camera (zoomed all the way out and
+   tilted all the way down, the view of the photos) and compares the view
+   with a small photo of the map that comes with the strategy. Your
+   character spawns at a slightly different spot each match and the camera
+   follows it, so it walks the character to the spot the photo was taken
+   from, and the tower spots land where they belong. When the photo does not
+   match (another map), it looks at the photos of your other strategies: one
+   of the same mode made for the map that came up plays this match instead,
+   and the chosen one is back for the next match. When none matches, the
+   board of that map is marked as having no strategy and it closes the game,
+   which opens again by the link to vote again, instead of losing the match
+   with the towers out of place. If you start the farm already inside a
+   match, it trusts the map of the chosen strategy and uses the photo only
+   to find the spot.
+   Turn off **Camera Shake** in the game Settings (Gameplay): it shakes the
+   view and spoils the match with the photo.
 3. It places the towers that go before Ready, presses Ready and follows the
    timeline wave by wave, reading the wave number and the cash on the screen.
    An action waits for the cash before the next one goes. A tower is clicked
@@ -779,7 +793,11 @@ pictures:
    and Hacker abilities of a strategy are used too, but they have not been
    tried in the game yet, and Kingpin is left alone.
 5. At the end it plays again or restarts, as the strategy says, and the
-   Disconnected message of Roblox is answered with Reconnect.
+   Disconnected message of Roblox is answered with Reconnect. When the lobby
+   does not show up (a Reconnect that landed on the Roblox home screen), it
+   closes the game and opens it again by the link. With the link empty in
+   Settings, a strategy by wave uses the one of Tower Defense Simulator
+   (`roblox://placeId=3260590327`).
 
 These strategies are not edited on the tab, since their spots are places in
 the view of Tower Defense Macro, but **Export…** shares them like any other.
