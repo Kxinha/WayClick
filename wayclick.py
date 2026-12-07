@@ -39,7 +39,7 @@ except ImportError:
              "python3-pyside6.qtmultimedia\n"
              "  any distro:    pip install --user PySide6")
 
-VERSION = "1.19.1"
+VERSION = "1.20.0"
 HOMEPAGE = "https://github.com/Kxinha/WayClick"
 
 # ------------------------------------------------------------ updates ----
@@ -11272,6 +11272,27 @@ class Dock(QObject):
             if report:
                 report(_("{url} did not open: {err}", url=url, err=e))
 
+    def close_game(self):
+        """Fecha o jogo que a Doca abriu (o Sober da conta dela, ou o
+        processo que ela rodou), para o farm reabrir pelo link. True se
+        mandou fechar."""
+        acc = self.account
+        if acc is not None and self.account_here(acc):
+            return bool(acc.close(self.game_env()))
+        sent = False
+        for p in list(self.games):
+            if p.poll() is None:
+                try:
+                    os.killpg(p.pid, signal.SIGTERM)
+                    sent = True
+                except OSError:
+                    try:
+                        p.terminate()
+                        sent = True
+                    except OSError:
+                        pass
+        return sent
+
     def cursor(self):
         """Onde está o cursor dentro da Doca (o gravador pergunta)."""
         kw = self.windows
@@ -13277,6 +13298,7 @@ class TowerRunner(DockRunner):
     SLICE_S = 0.25           # esperas em fatias: pausa e parar valem logo
     OPEN_S = 120.0           # quanto esperar o jogo abrir pelo link
     MAX_MISSES = 5           # rodadas seguidas sem partida: algo não bate
+    DEFAULT_LINK = ""        # o jogo quando o link das Configurações vazio
 
     def __init__(self, plan, dock, env, on_done=None, camera_only=False):
         m = normalize_macro({"name": "Tower Defense", "dock": True,
@@ -13553,7 +13575,7 @@ class TowerRunner(DockRunner):
         """A janela do jogo existe na Doca; abre pelo link quando não."""
         if self._has_game():
             return True
-        link = tower_link(self.plan["link"])
+        link = tower_link(self.plan["link"]) or self.DEFAULT_LINK
         if not link:
             self._log(_("The game is not open in the Dock. Open it there, or "
                         "put the game link in Settings, then press Start "
@@ -13935,11 +13957,13 @@ TDS_GLYPHS = {
          "06ffffff609bfa66afb9fdb4006ffff900006ffffdb4006fff9bfa66afb906ffffff60"),
     ),
 }
-TDS_WAVE_ROI = (300, 55, 470, 105)      # "1 / 20" debaixo de "Onda:"
+TDS_WAVE_ROI = (300, 55, 470, 125)      # "1 / 20" debaixo de "Onda:"
+#                                         (desceu uns 20 px em 2026-12)
 TDS_CASH_ROI = (888, 638, 1010, 668)    # "$1,234" ao lado da nota verde
 TDS_COUNT_ROI = (888, 676, 960, 704)    # "8 / 40" torres no mapa
 TDS_NOPE_ROI = (540, 95, 740, 300)      # "Você não pode colocar aqui"
 TDS_READY = (690, 128)                  # o botão Pronto (verde, largo)
+TDS_READY_Y = (128, 172)                # as alturas em que ele já apareceu
 TDS_SKIP_YES = (680, 172)               # Pular Onda?: o quadrado verde
 TDS_SKIP_NO = (727, 172)                # e o vermelho ao lado
 TDS_CLOSE = (1250, 706)                 # um canto sem nada: fecha o painel
@@ -13948,6 +13972,7 @@ TDS_PLAY = (640, 555)                   # JOGAR, no lobby principal
 TDS_VOTE = (640, 550)                   # Pronto (0/1) da sala de votação
 TDS_VOTE_INV = (448, 550)               # Inventário, laranja, à esquerda
 TDS_VOTE_VETO = (830, 550)              # Veto, vermelho, à direita
+TDS_LINK = "roblox://placeId=3260590327"   # Tower Defense Simulator
 TDS_MENU_X = ((1243, 30), (910, 35))    # o X das telas de modo e tamanho
 TDS_SOLO = (497, 297)                   # Solo, na tela do tamanho
 # os modos de Sobrevivência na grade da tela de modo (Fácil é o grande)
@@ -13973,6 +13998,92 @@ def _tds_bank():
             bank[font] = out
         _tds_bank.cache = bank
     return bank
+
+
+TDS_SIG_W, TDS_SIG_H = 24, 12      # assinatura da miniatura de uma placa
+TDS_SIG_SAME = 0.60                # mesma placa (medido: mesmas 0,63 a
+#                                    0,96, mapas diferentes até 0,47)
+
+
+def _blobs(m, min_px):
+    """Manchas ligadas (4 vizinhos) de uma máscara: [(pixels, x0, y0, x1,
+    y1)]. As manchas aqui são poucas e pequenas."""
+    from collections import deque
+    np = _numpy()
+    H, W = m.shape
+    seen = np.zeros(m.shape, bool)
+    out = []
+    for y, x in zip(*np.nonzero(m)):
+        if seen[y, x]:
+            continue
+        seen[y, x] = True
+        q = deque([(y, x)])
+        n, xa, ya, xb, yb = 0, x, y, x, y
+        while q:
+            cy, cx = q.popleft()
+            n += 1
+            xa, xb, ya, yb = min(xa, cx), max(xb, cx), min(ya, cy), max(yb, cy)
+            for ny, nx in ((cy + 1, cx), (cy - 1, cx), (cy, cx + 1),
+                           (cy, cx - 1)):
+                if 0 <= ny < H and 0 <= nx < W and m[ny, nx] \
+                        and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    q.append((ny, nx))
+        if n >= min_px:
+            out.append((n, int(xa), int(ya), int(xb), int(yb)))
+    return out
+
+
+def _shrink(a, w, h):
+    """Média por áreas de uma imagem RGB para w x h (uint8)."""
+    np = _numpy()
+    H, W = a.shape[:2]
+    ys = (np.arange(h + 1) * H / h).astype(int)
+    xs = (np.arange(w + 1) * W / w).astype(int)
+    c = np.cumsum(np.cumsum(np.pad(a.astype(np.float64),
+                                   ((1, 0), (1, 0), (0, 0))), 0), 1)
+    s = (c[ys[1:]][:, xs[1:]] - c[ys[:-1]][:, xs[1:]]
+         - c[ys[1:]][:, xs[:-1]] + c[ys[:-1]][:, xs[:-1]])
+    n = np.outer(ys[1:] - ys[:-1], xs[1:] - xs[:-1])[..., None]
+    return (s / np.maximum(n, 1)).round().clip(0, 255).astype(np.uint8)
+
+
+def tds_sig_sim(p, q):
+    """Semelhança de duas assinaturas de placa (-1 a 1), aceitando um
+    pixel de folga para cada lado."""
+    np = _numpy()
+    A = p[1:-1, 1:-1].astype(np.float32)
+    A = (A - A.mean()) / (A.std() + 1e-6)
+    best = -1.0
+    for dy in (0, 1, 2):
+        for dx in (0, 1, 2):
+            B = q[dy:dy + A.shape[0], dx:dx + A.shape[1]].astype(np.float32)
+            if B.shape != A.shape:
+                continue
+            B = (B - B.mean()) / (B.std() + 1e-6)
+            best = max(best, float((A * B).mean()))
+    return best
+
+
+def tds_shift_1d(before, after, tol):
+    """Quanto as placas andaram de lado entre duas olhadas: o deslocamento
+    que leva mais delas (de before) até alguma de after, a menos de tol;
+    no empate o menor. 0 quando nada bate."""
+    best, best_n = 0.0, 0
+    for p in before:
+        for q in after:
+            s = q - p
+            n = sum(1 for p2 in before
+                    if any(abs(p2 + s - q2) <= tol for q2 in after))
+            if n > best_n or (n == best_n and abs(s) < abs(best)):
+                best, best_n = s, n
+    if best_n == 0:
+        return 0.0
+    # média dos pares que bateram, para não ficar preso ao par sorteado
+    ds = [min((q2 - p2 for q2 in after), key=lambda d: abs(d - best))
+          for p2 in before]
+    ds = [d for d in ds if abs(d - best) <= tol]
+    return sum(ds) / len(ds) if ds else best
 
 
 class TdsEyes:
@@ -14157,21 +14268,26 @@ class TdsEyes:
     def ready(self):
         """O ponto do botão Pronto, se ele está na tela (e não é o Pular
         Onda, que tem o vermelho ao lado)."""
-        x, y = TDS_READY
-        if self.green(self.mean((x - 40, y - 8, x + 40, y + 8))) \
-                and not self.red(self.mean((TDS_SKIP_NO[0] - 12,
-                                            TDS_SKIP_NO[1] - 12,
-                                            TDS_SKIP_NO[0] + 12,
-                                            TDS_SKIP_NO[1] + 12))):
-            return self.pt(TDS_READY)
+        if self.skip():
+            return None
+        # o painel Pronto? fica em y 128 ou, com o cronômetro do começo
+        # aberto, mais abaixo (172, visto em 2026-12-06)
+        x = TDS_READY[0]
+        for y in TDS_READY_Y:
+            if self.green(self.mean((x - 40, y - 8, x + 40, y + 8))):
+                return self.pt((x, y))
         return None
 
     def skip(self):
         """(sim, não) do Pular Onda?, se ele está na tela."""
-        (gx, gy), (rx, ry) = TDS_SKIP_YES, TDS_SKIP_NO
-        if self.green(self.mean((gx - 12, gy - 12, gx + 12, gy + 12))) \
-                and self.red(self.mean((rx - 12, ry - 12, rx + 12, ry + 12))):
-            return self.pt(TDS_SKIP_YES), self.pt(TDS_SKIP_NO)
+        # como o Pronto, o painel pode estar 44 px mais abaixo
+        for dy in (0, TDS_READY_Y[1] - TDS_READY_Y[0]):
+            (gx, gy), (rx, ry) = TDS_SKIP_YES, TDS_SKIP_NO
+            gy, ry = gy + dy, ry + dy
+            if self.green(self.mean((gx - 12, gy - 12, gx + 12, gy + 12))) \
+                    and self.red(self.mean((rx - 12, ry - 12, rx + 12,
+                                            ry + 12))):
+                return self.pt((gx, gy)), self.pt((rx, ry))
         return None
 
     def sell_bar(self):
@@ -14334,6 +14450,91 @@ class TdsEyes:
         y = int(rows.mean())
         xs = np.where(white[y])[0]
         return x0 + int(xs.mean()), y0 + y
+
+    # ------------------------------------------- a sala de votação --
+    def vote_banner(self):
+        """Quanto da faixa vermelha "Vote em um mapa para iniciar o
+        cronômetro!" está na tela (0 a 1). Ela pisca entre vermelho e
+        branco; depois de um voto some e fica o cronômetro (medido: 0,43
+        a 0,46 com ela vermelha, 0,06 depois do voto)."""
+        x0, y0, x1, y1 = self.box((270, 172, 1010, 198))
+        a = self.rgb[y0:y1, x0:x1].astype(self.np.int16)
+        if not a.size:
+            return 0.0
+        R, G, B = a[..., 0], a[..., 1], a[..., 2]
+        return float(((R > 200) & (R - G > 60) & (R - B > 50)).mean())
+
+    def vote_boards(self):
+        """As placas de mapa da sala de votação, pelo botão salmão de
+        votos de cada uma: [(x, y, z)] da esquerda para a direita, z o
+        tamanho do botão em pixels."""
+        np = self.np
+        x0, y0, x1, y1 = self.box((0, 200, TDS_REF_W, 430))
+        a = self.rgb[y0:y1, x0:x1].astype(np.int16)
+        R, G, B = a[..., 0], a[..., 1], a[..., 2]
+        m = (R > 232) & (G > 80) & (G < 150) & (B > 88) & (B < 155) & \
+            (np.abs(G - B) < 22)
+        out = []
+        for n, bx0, by0, bx1, by1 in _blobs(m, int(40 * self.s ** 2)):
+            w, h = bx1 - bx0 + 1, by1 - by0 + 1
+            if 0.7 < w / h < 1.6 and n > 0.55 * w * h \
+                    and 10 * self.s <= h <= 90 * self.s:
+                out.append(((bx0 + bx1) / 2.0 + x0, (by0 + by1) / 2.0 + y0,
+                            (w + h) / 2.0))
+        return sorted(out)
+
+    def vote_prompt(self):
+        """O aviso "E Votar" que o jogo mostra perto da placa mais próxima:
+        um quadrado cinza claro liso (207, 219, 232) com o E cinza escuro
+        (124) e a borda de baixo azulada (161, 179, 202). (x, y, h) do
+        meio do quadrado ou None."""
+        np = self.np
+        x0, y0, x1, y1 = self.box((0, 150, TDS_REF_W, 520))
+        a = self.rgb[y0:y1, x0:x1].astype(np.int16)
+        if not a.size:
+            return None
+
+        def near(px, c, t):
+            return (np.abs(px - np.array(c, np.int16)) <= t).all(-1)
+        best = None
+        for n, bx0, by0, bx1, by1 in _blobs(near(a, (207, 219, 232), 4),
+                                            int(150 * self.s ** 2)):
+            w, h = bx1 - bx0 + 1, by1 - by0 + 1
+            if not (0.7 < w / h < 1.4 and 18 * self.s <= h <= 90 * self.s
+                    and n > 0.5 * w * h):
+                continue
+            box = a[by0:by1 + 1, bx0:bx1 + 1]
+            letter = float(near(box, (124, 124, 124), 10).mean())
+            edge = a[by1 + 1:by1 + 1 + max(2, h // 8), bx0:bx1 + 1]
+            edge = float(near(edge, (161, 179, 202), 6).mean()) \
+                if edge.size else 0.0
+            if 0.06 < letter < 0.35 and edge > 0.4:
+                at = ((bx0 + bx1) / 2.0 + x0, (by0 + by1) / 2.0 + y0, h)
+                if best is None or h > best[2]:
+                    best = at
+        return best
+
+    def board_sig(self, b):
+        """A miniatura do mapa de uma placa, pequena (26 x 14, RGB, uint8),
+        tirada do meio dela para fugir da moldura e do botão."""
+        cx, cy, z = b
+        # o miolo da miniatura: a moldura listrada fica a uns 2,9 botões à
+        # esquerda e a faixa Rewards uns 1,6 acima (medido de perto e de
+        # longe); o tamanho do botão varia uns 15% com a perspectiva
+        x0, y0 = max(0, int(cx - 2.5 * z)), max(0, int(cy - 1.45 * z))
+        x1, y1 = min(self.W, int(cx - 0.9 * z)), min(self.H,
+                                                     int(cy - 0.4 * z))
+        if x1 - x0 < 8 or y1 - y0 < 4:
+            return None
+        crop = self.rgb[y0:y1, x0:x1]
+        # o nome do personagem (letras brancas no meio da tela) passa na
+        # frente da placa do meio: o branco vira a cor do meio da miniatura
+        white = crop.min(axis=2) > 215
+        if white.any() and not white.all():
+            crop = crop.copy()
+            crop[white] = self.np.median(crop[~white], axis=0).astype(
+                crop.dtype)
+        return _shrink(crop, TDS_SIG_W + 2, TDS_SIG_H + 2)
 
     def end(self):
         """A tela de fim: ("defeat"|"victory", ponto do botão cinza da
@@ -14577,6 +14778,122 @@ def tds_ref_gray(b64):
     return qimage_rgb(img)[..., 1].copy()
 
 
+def _tds_soft(x, n):
+    """Desfoque em cruz, n vezes (as bordas viram faixas largas, que a
+    noite, a neve e a JPEG pequena não apagam)."""
+    np = _numpy()
+    for _i in range(n):
+        x = (x + np.roll(x, 1, 0) + np.roll(x, -1, 0) + np.roll(x, 1, 1)
+             + np.roll(x, -1, 1)) / 5.0
+    return x
+
+
+def _tds_mncc(F, Mf, T, Mt, min_frac=0.35):
+    """Correlação cruzada normalizada com máscaras (Padfield 2012), pela
+    FFT, em todos os deslocamentos de T sobre F, também os que só cobrem
+    parte: (nota, x, y) do canto de T em F."""
+    np = _numpy()
+    H, W = F.shape[0] + T.shape[0], F.shape[1] + T.shape[1]
+
+    def corr(A, B):
+        return np.fft.irfft2(np.fft.rfft2(A, (H, W)) *
+                             np.conj(np.fft.rfft2(B, (H, W))), (H, W))
+    F, T = F * Mf, T * Mt
+    ov = corr(Mf, Mt)
+    sF, sT = corr(F, Mt), corr(Mf, T)
+    sFF, sTT, sFT = corr(F * F, Mt), corr(Mf, T * T), corr(F, T)
+    n = np.maximum(ov, 1.0)
+    den = np.sqrt(np.maximum((sFF - sF ** 2 / n) * (sTT - sT ** 2 / n),
+                             1e-9))
+    r = (sFT - sF * sT / n) / den
+    r[ov < min_frac * Mt.sum()] = -1.0
+    iy, ix = np.unravel_index(int(np.argmax(r)), r.shape)
+    return (float(r[iy, ix]), ix if ix <= W // 2 else ix - W,
+            iy if iy <= H // 2 else iy - H)
+
+
+def tds_coarse(ref_gray, rgb, h=60, soft=2):
+    """Onde está o centro da foto do mapa na vista de agora, mesmo longe:
+    (nota, du, dv) em alturas de tela, nota de -1 a 1. Com a câmera no
+    máximo (afastada e de cima) a escala é a da foto; o que muda é onde o
+    personagem nasceu, às vezes mais de meia tela. tds_shift só alcança uns
+    0,2; isto procura em toda a sobreposição (medido no U-Turn à noite:
+    as duas fotos do mapa deram o mesmo lugar, a 0,01). A interface (o
+    alto, o baixo e a lista de jogadores) fica de fora."""
+    np = _numpy()
+    gray = rgb.astype(np.float32) @ np.array([0.299, 0.587, 0.114],
+                                             np.float32)
+    F = _tds_soft(np.sqrt(_tds_edges(gray, h)), soft)
+    T = _tds_soft(np.sqrt(_tds_edges(ref_gray.astype(np.float32), h)), soft)
+    fh, fw = F.shape
+    Mf = np.ones_like(F)
+    Mf[:int(fh * 0.22)] = 0
+    Mf[int(fh * 0.86):] = 0
+    Mf[:int(fh * 0.30), int(fw * 0.70):] = 0
+    th, tw = T.shape
+    Mt = np.ones_like(T)
+    Mt[:int(th * 0.14)] = 0
+    Mt[int(th * 0.88):] = 0
+    r, sx, sy = _tds_mncc(F, Mf, T, Mt)
+    return r, (sx + tw / 2.0 - fw / 2.0) / h, (sy + th / 2.0 - fh / 2.0) / h
+
+
+def tds_board_file():
+    base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser(
+        "~/.local/share")
+    return os.path.join(base, "wayclick", "tds-boards.json")
+
+
+_TDS_BOARD_LOCK = threading.Lock()
+
+
+def tds_board_lib():
+    """[(mapa, assinatura)] das placas conhecidas: as que vêm com o
+    WayClick e as aprendidas nas partidas."""
+    import base64
+    np = _numpy()
+    out = []
+    items = list(TDS_BOARD_SEEDS)
+    try:
+        with open(tds_board_file(), encoding="utf-8") as f:
+            items += json.load(f).get("boards", [])
+    except (OSError, ValueError, AttributeError):
+        pass
+    n = (TDS_SIG_W + 2) * (TDS_SIG_H + 2) * 3
+    for it in items:
+        try:
+            raw = base64.b64decode(it["sig"])
+            if len(raw) != n or not isinstance(it["map"], str):
+                continue
+            out.append((it["map"][:60], np.frombuffer(raw, np.uint8).reshape(
+                TDS_SIG_H + 2, TDS_SIG_W + 2, 3)))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def tds_board_learn(name, sig):
+    import base64
+    with _TDS_BOARD_LOCK:
+        try:
+            with open(tds_board_file(), encoding="utf-8") as f:
+                data = json.load(f)
+            boards = list(data.get("boards", []))
+        except (OSError, ValueError, AttributeError):
+            boards = []
+        boards.append({"map": name[:60],
+                       "sig": base64.b64encode(sig.tobytes()).decode()})
+        boards = boards[-200:]
+        os.makedirs(os.path.dirname(tds_board_file()), exist_ok=True)
+        _atomic_write(tds_board_file(), json.dumps({"boards": boards}))
+
+
+# miniaturas das placas da sala de votação dos mapas das estratégias
+# prontas, tiradas no jogo (TdsEyes.board_sig)
+TDS_BOARD_SEEDS = []
+TDS_NO_MAP = "-"            # placa de um mapa que nenhuma estratégia joga
+
+
 class TdsRunner(TowerRunner):
     """O farm de uma estratégia por ondas, como o Tower Defense Macro faz:
     lê a onda e o dinheiro na tela, põe as torres de antes do Pronto,
@@ -14584,12 +14901,26 @@ class TdsRunner(TowerRunner):
     dinheiro antes da próxima), pula ondas como a estratégia manda, usa as
     habilidades e no fim joga de novo ou recomeça. Tudo pela imagem da
     Doca (TdsEyes), sem as fotos da aba Telas."""
+    DEFAULT_LINK = TDS_LINK
     LOOK_S = 0.35            # entre uma olhada e outra na tela
     TRY_S = 1.0              # entre tentativas de uma ação sem dinheiro
     SPIRAL = ((0, 0), (8, 0), (-8, 0), (0, 8), (0, -8), (12, 12),
               (-12, 12), (12, -12), (-12, -12), (20, 0), (-20, 0),
               (0, 20), (0, -20))
-    MIN_VOTES = 3            # quartos que concordam no alinhamento
+    MIN_NCC = 0.40           # nota mínima da foto do mapa (tds_coarse)
+    NCC_TIE = 0.03           # a escolhida ganha quase empatada
+    NCC_MARGIN = 0.05        # outra estratégia só bem acima das rivais
+    LOST_NCC = 0.30          # abaixo disto o mapa saiu da vista
+    ZOOM_MS = 3500           # segurar O até o fim (o jogo para sozinho)
+    DRAG = 1500              # arrastar até a câmera ficar de cima
+    WALK_SPEED = 0.28        # alturas de tela por segundo andando
+    WALK_MAX = 2.5
+    WALK_CLOSE = 0.03
+    WALK_TRIES = 4
+    VOTE_WALK = 2.5          # da chegada até as placas ficarem grandes
+    SIG_TRACK = 0.55         # a mesma placa vista de outro lugar
+    E_HOLD = 0.2             # o E do aviso de votar, segurado
+    STRAFE_Z = 33.0          # px/s de lado por px de botão de votos
     BAD_TRIES = 4            # voltas com o lugar inválido antes de pular
     LATE_S = 20.0            # e uns segundos tentando, mesmo atrasada
     LATE_WAVES = 3           # ondas de atraso antes de largar uma ação
@@ -14684,6 +15015,9 @@ class TdsRunner(TowerRunner):
             return True
         finally:
             self.plan["strategy"] = base
+            self.voted, self.voted_sig = "", None
+            self.trust_mine = False
+            self.rounds_done = getattr(self, "rounds_done", 0) + 1
 
     def _lobby(self):
         """Do lobby principal até a partida: JOGAR, o modo da estratégia,
@@ -14701,12 +15035,20 @@ class TdsRunner(TowerRunner):
         while time.perf_counter() < end:
             e = self._eyes()
             if e.wave() or e.ready() or e.end() or e.skip():
+                # o farm começou dentro de uma partida: o mapa é o que o
+                # usuário escolheu, a foto só acerta a posição
+                self.trust_mine = not getattr(self, "rounds_done", 0)
                 return True                 # já está numa partida
             at = e.vote()
             if at:
                 self._say(_("Lobby: map vote…"))
-                self._hit(*at)
-                self._log(_("Lobby: pressed Ready in the map vote."))
+                if self.plan.get("vote_map", True):
+                    self._vote_map()
+                e = self._eyes()
+                at = e.vote()
+                if at:
+                    self._hit(*at)
+                    self._log(_("Lobby: pressed Ready in the map vote."))
                 return True
             at = e.play()
             if at and not clicked_play:
@@ -14737,7 +15079,244 @@ class TdsRunner(TowerRunner):
             self._wait(1.0)
         self._log(_("The lobby did not show up in {n} s.",
                     n=self.plan["lobby_wait"]))
+        # na tela inicial do Roblox (um Reconectar que não voltou) ou numa
+        # tela que não é do TDS: fecha e abre de novo pelo link
+        self._reopen()
         return False
+
+    def _reopen(self):
+        """Fecha o jogo para o laço abrir de novo pelo link. Só quando há
+        link para reabrir."""
+        if not (tower_link(self.plan["link"]) or self.DEFAULT_LINK):
+            return
+        self._log(_("Closing the game to open it again by the link."))
+        if not self.dock.close_game():
+            return
+        end = time.perf_counter() + 30.0
+        while time.perf_counter() < end and self._has_game():
+            self._wait(1.0)
+        raise _Jump("closed")
+
+    # ------------------------------------------------ o voto no mapa --
+    def _wanted_maps(self):
+        """Os mapas que dá para jogar, o da estratégia escolhida primeiro:
+        os das estratégias por onda do mesmo modo (só elas trocam sozinhas
+        no meio do farm)."""
+        mine = self.plan["strategy"]
+        mode = (mine.get("game") or {}).get("difficulty", "").lower()
+        out = []
+        for s in [mine] + list(self.plan.get("strategies") or []):
+            g = s.get("game") or {}
+            name = (g.get("map") or "").strip().lower()
+            if s.get("kind") == "wave" and name and name not in out and \
+                    g.get("difficulty", "").lower() == mode:
+                out.append(name)
+        return out
+
+    def _label(self, sig, lib):
+        """O mapa de uma placa pela biblioteca de miniaturas, ou ""."""
+        best, name = TDS_SIG_SAME, ""
+        for entry in lib:
+            v = tds_sig_sim(sig, entry[1])
+            if v > best:
+                best, name = v, entry[0]
+        return name
+
+    def _vote_map(self):
+        """Na sala de votação: chega perto das quatro placas, reconhece os
+        mapas pela miniatura e vota num que tenha estratégia (anda até a
+        placa e aperta E, como o jogo pede). Sem nenhum, usa o Veto (um por
+        sala) e olha as quatro novas. Sem nenhum ainda, vota numa placa que
+        ainda não conhece, para aprender qual mapa ela é quando a partida
+        carregar. O mapa votado fica em self.voted."""
+        self.voted, self.voted_sig = "", None
+        want = self._wanted_maps()
+        if not want:
+            return
+        lib = tds_board_lib()
+        self._face_boards()
+        self._walk("W", self.VOTE_WALK, jump=True)
+        self._face_boards()
+        self._sleep(0.6)
+        vetoed = False
+        while True:
+            e = self._eyes()
+            boards = e.vote_boards()
+            for _i in range(3):
+                # um presente ou o nome do personagem às vezes tampa um
+                # botão de votos: um passo e olha de novo
+                if len(boards) >= 4:
+                    break
+                self._walk("W", 0.4, jump=True)
+                self._sleep(0.6)
+                e = self._eyes()
+                boards = e.vote_boards()
+            if len(boards) < 3:
+                self._log(_("Map vote: could not see the map boards."))
+                return
+            sigs = [e.board_sig(b) for b in boards]
+            names = [self._label(g, lib) if g is not None else ""
+                     for g in sigs]
+            self._log(_("Map vote: {maps}.", maps=", ".join(
+                (_("no strategy") if n == TDS_NO_MAP else n or "?")
+                for n in names)))
+            pick = None
+            for w in want:
+                if w in [n.lower() for n in names]:
+                    pick = [n.lower() for n in names].index(w)
+                    break
+            if pick is None and not vetoed:
+                at = e.pt(TDS_VOTE_VETO)
+                self._hit(*at)
+                vetoed = True
+                self._sleep(2.5)
+                continue
+            if pick is None:
+                unknown = [i for i, n in enumerate(names)
+                           if not n and sigs[i] is not None]
+                if not unknown:
+                    self._log(_("Map vote: none of these maps has a "
+                                "strategy."))
+                    return
+                pick = unknown[0]
+            break
+        if self._vote_board(boards[pick], sigs[pick]):
+            self.voted = names[pick].lower()
+            self.voted_sig = sigs[pick]
+            self._log(_("Map vote: voted for {map}.",
+                        map=names[pick] or _("an unknown map")))
+        else:
+            self._log(_("Map vote: could not reach the board."))
+
+    def _face_boards(self):
+        """Vira a câmera (setas) até as placas ficarem na frente: o
+        personagem nasce em lugares diferentes da sala, às vezes de costas
+        para elas, e o W anda para onde a câmera olha. True se viu."""
+        turned = 0.0
+        while turned < 6.0:              # uns 360° com folga
+            e = self._eyes()
+            boards = e.vote_boards()
+            if len(boards) >= 3:
+                mid = sum(o[0] for o in boards) / len(boards) - e.W / 2.0
+                if abs(mid) < 0.15 * e.W:
+                    return True
+                # a seta da esquerda leva a vista para a direita
+                secs = min(0.3, max(0.05, abs(mid) / e.W * 0.45))
+                key = "Left" if mid < 0 else "Right"
+            else:
+                secs, key = 0.25, "Left"
+            self._set(KEYS[key], True)
+            try:
+                self._sleep(secs)
+            finally:
+                self._set(KEYS[key], False)
+            turned += secs
+            self._sleep(0.35)
+        return False
+
+    def _hop(self):
+        """Pula: tira o personagem de um assento (o trenzinho da sala de
+        votação leva quem senta nele em volta) e de cima de um presente."""
+        self._tap(KEYS["Space"])
+        self._sleep(0.6)
+
+    def _vote_board(self, b, sig=None):
+        """Anda até a placa e aperta E quando o aviso "E Votar" do jogo for
+        o dela, até o voto contar (a faixa vermelha do alto some). A placa
+        é seguida pela miniatura (sig), que não muda com a perspectiva;
+        sem ela, pela posição."""
+        cx, cy, z = b
+        lost = 0
+        last_z = None                     # o tamanho antes do passo à frente
+        prev = None                       # as placas da olhada anterior
+        for _i in range(40):
+            e = self._eyes()
+            boards = e.vote_boards()
+            if not boards:
+                lost += 1
+                if lost > 3:
+                    break
+                self._walk("S", 0.3)
+                self._sleep(0.3)
+                continue
+            lost = 0
+            # o nome do personagem, no meio da tela, tampa o botão da placa
+            # quando ela chega na frente: a posição dela anda com as outras
+            # placas (o deslocamento que mais delas explica)
+            if prev:
+                cx += tds_shift_1d([o[0] for o in prev],
+                                   [o[0] for o in boards],
+                                   12 * e.s + 0.3 * z)
+            pick = None
+            if sig is not None:
+                # o mesmo mapa pode estar em duas placas: a miniatura só
+                # vale perto de onde a placa devia estar, senão o passo
+                # vai e volta entre as gêmeas
+                sims = [o for o in boards for g in [e.board_sig(o)]
+                        if g is not None
+                        and tds_sig_sim(sig, g) >= self.SIG_TRACK
+                        and abs(o[0] - cx) <= max(3.0 * z, 80 * e.s)]
+                if sims:
+                    pick = min(sims, key=lambda o: abs(o[0] - cx))
+            if pick is None:
+                near = min(boards, key=lambda o: abs(o[0] - cx))
+                pick = near if abs(near[0] - cx) <= max(1.5 * z, 40 * e.s) \
+                    else (cx, cy, z)
+            prev = boards
+            cx, cy, z = pick
+            stuck = last_z is not None and z < last_z * 1.04
+            if stuck:
+                self._hop()               # o passo não chegou mais perto
+            last_z = None
+            p = e.vote_prompt()
+            if p is not None:
+                own = [o for o in boards + [pick]
+                       if o[0] - 4.5 * o[2] <= p[0] <= o[0] + 0.5 * o[2]]
+                own = min(own, key=lambda o: abs(o[0] - p[0])) if own \
+                    else None
+                if own == pick:
+                    # um toque curto às vezes não chega no aviso: segura
+                    self._set(KEYS["E"], True)
+                    try:
+                        self._sleep(self.E_HOLD)
+                    finally:
+                        self._set(KEYS["E"], False)
+                    if self._voted():
+                        return True
+                    continue
+            dx = (cx - 2.0 * z) - e.W / 2.0     # o meio da placa
+            if abs(dx) > max(40 * e.s, 1.5 * z):
+                # de lado a placa corre na tela mais rápido quanto mais
+                # perto (medido: uns 33 botões por segundo); 60% do caminho
+                # por vez para não passar e voltar
+                self._walk("D" if dx > 0 else "A", min(0.5, max(
+                    0.05, 0.6 * abs(dx) / (self.STRAFE_Z * z))),
+                    jump=stuck)
+            else:
+                # longe (botão pequeno) passos maiores
+                self._walk("W", 0.15 if z >= 40 * e.s else
+                           0.3 if z >= 22 * e.s else 0.7, jump=z < 22 * e.s)
+                last_z = z
+            self._sleep(0.3)
+        return False
+
+    def _voted(self):
+        """A faixa pisca; votado é ela não aparecer em nenhum quadro de
+        quase dois segundos."""
+        for _i in range(6):
+            self._sleep(0.3)
+            if self._eyes().vote_banner() > 0.25:
+                return False
+        return True
+
+    def _learn_board(self, name):
+        """Guarda a miniatura da placa votada com o nome do mapa que a foto
+        da estratégia reconheceu."""
+        sig = getattr(self, "voted_sig", None)
+        if sig is None or not name or getattr(self, "voted", ""):
+            return
+        tds_board_learn(name, sig)
+        self._log(_("Learned the map board of {map}.", map=name))
 
     def _wave_match(self):
         p, s = self.plan, self.plan["strategy"]
@@ -14835,65 +15414,167 @@ class TdsRunner(TowerRunner):
                   _("Skip wave {n}: no.", n=wave))
         self._sleep(0.3 * self.k)
 
+    def _camera(self):
+        """A vista das estratégias prontas é a câmera no máximo: afastada
+        até o fim e inclinada até o fim. Segurar e arrastar além do limite
+        dá sempre a mesma vista (medido no Sober: duas vezes, diferença de
+        1,3 nível de cinza), então aqui os dois vão além do que a pessoa
+        ajustou."""
+        p = self.plan
+        keep = p["zoom_ms"], p["drag"]
+        if p["keys"]["zoom"]:
+            p["zoom_ms"] = max(p["zoom_ms"], self.ZOOM_MS)
+        p["drag"] = max(abs(p["drag"]), self.DRAG)
+        try:
+            super()._camera()
+        finally:
+            p["zoom_ms"], p["drag"] = keep
+
     def _align(self):
-        """Acha o desvio da vista pela foto do mapa da estratégia. Sem VIP
-        o mapa vem do sorteio; quando a foto não bate e outra estratégia por
-        onda da lista, do mesmo modo, tem a foto deste mapa, a partida segue
-        com ela (a escolhida volta para o próximo lobby)."""
+        """Acha o mapa e o desvio da vista pela foto do mapa da estratégia e
+        leva o personagem até onde ela foi tirada (o ponto de começo do
+        Tower Defense Macro), porque a câmera segue ele e os lugares das
+        torres só cabem na tela de lá. Sem VIP o mapa vem da votação; quando
+        a foto da escolhida não bate e outra estratégia por onda da lista,
+        do mesmo modo, tem a foto deste mapa, a partida segue com ela (a
+        escolhida volta para o próximo lobby)."""
         self.d = (0.0, 0.0)
-        e = self._eyes()
         mine = self.plan["strategy"]
-        got = self._match_ref(mine, e)
+        if tds_ref_gray(mine.get("ref") or "") is None:
+            return
+        e = self._eyes()
+        got, why = self._pick_map(mine, e)
         if got is None:
-            other, why = self._other_for_map(mine, e)
-            if other is not None:
-                got = other[1]
-                self.plan["strategy"] = other[0]
-                self._log(_("This map is the one of {name}: playing it this "
-                            "match.", name=other[0]["name"]))
-            elif why:
-                self._log(why)
-        if got is not None:
-            du, dv = got
-            self.d = (du, dv)
-            self._log(_("View lined up with the map picture: moved "
-                        "{x:+.0f}, {y:+.0f} px.", x=du * e.H, y=dv * e.H))
-        elif tds_ref_gray(mine.get("ref") or "") is not None:
-            self._log(_("The map picture did not match the view, using the "
-                        "spots as they are."))
+            sig = getattr(self, "voted_sig", None)
+            if sig is not None and not getattr(self, "voted", ""):
+                # votou numa placa que não conhecia e o mapa não é de
+                # nenhuma estratégia: a placa fica marcada para não votar
+                tds_board_learn(TDS_NO_MAP, sig)
+            if not getattr(self, "trust_mine", False) and \
+                    self.plan.get("leave_unknown", True):
+                self._leave_map(why)
+            self._log(why or _("The map picture did not match the view, "
+                               "using the spots as they are."))
+            return
+        s, ref, du, dv = got
+        self._learn_board((s.get("game") or {}).get("map") or "")
+        if s is not mine:
+            self.plan["strategy"] = s
+            self._log(_("This map is the one of {name}: playing it this "
+                        "match.", name=s["name"]))
+        du, dv = self._walk_to(ref, du, dv)
+        self.d = (du, dv)
+        self._log(_("View lined up with the map picture: moved "
+                    "{x:+.0f}, {y:+.0f} px.", x=du * e.H, y=dv * e.H))
 
-    def _match_ref(self, s, e):
-        """O desvio (du, dv) se a foto da estratégia é deste mapa."""
-        ref = tds_ref_gray(s.get("ref") or "")
-        if ref is None:
-            return None
-        du, dv, votes = tds_shift(ref, e.rgb)
-        if votes >= self.MIN_VOTES and abs(du) < 0.2 and abs(dv) < 0.2:
-            return du, dv
-        return None
+    def _leave_map(self, why):
+        """Um mapa sem estratégia: fecha o jogo para ele reabrir pelo link
+        e votar de novo, em vez de perder a partida às cegas."""
+        self._log((why + " " if why else "") + _(
+            "No strategy has this map: closing the game to vote again."))
+        self._reopen()
 
-    def _other_for_map(self, mine, e):
-        """Outra estratégia por onda da lista com a foto deste mapa:
-        ((estratégia, desvio), None), ou (None, aviso) quando só há uma de
-        outro modo, ou (None, "")."""
+    def _pick_map(self, mine, e):
+        """((estratégia, foto, du, dv), None) da foto que bate com a vista,
+        ou (None, aviso). A escolhida (o mapa em que o farm votou) ganha
+        quando bate quase tão bem quanto a melhor; outra do mesmo modo só
+        quando bate bem melhor que qualquer foto de outro mapa."""
         mode = (mine.get("game") or {}).get("difficulty", "").lower()
-        seen, elsewhere = {}, None      # foto -> desvio (uma conta cada)
-        for s in self.plan.get("strategies") or []:
-            if s.get("kind") != "wave" or s.get("id") == mine.get("id") \
-                    or not s.get("ref"):
+        refs, score = {}, {}
+        for s in [mine] + list(self.plan.get("strategies") or []):
+            b64 = s.get("ref") or ""
+            if s.get("kind") != "wave" or not b64 or b64 in refs:
                 continue
-            if s["ref"] not in seen:
-                seen[s["ref"]] = self._match_ref(s, e)
-            got = seen[s["ref"]]
-            if got is None:
+            ref = tds_ref_gray(b64)
+            if ref is None:
+                continue
+            refs[b64] = ref
+            score[b64] = tds_coarse(ref, e.rgb)
+        if not score:
+            return None, ""
+        best = max(v[0] for v in score.values())
+
+        def name(s):
+            return ((s.get("game") or {}).get("map") or "").strip().lower()
+        r, du, dv = score[mine["ref"]]
+        voted = getattr(self, "voted", "")
+        if r >= self.MIN_NCC and (r >= best - self.NCC_TIE or (
+                voted and voted == name(mine)) or
+                getattr(self, "trust_mine", False)):
+            return (mine, refs[mine["ref"]], du, dv), None
+        elsewhere = None
+        for s in self.plan.get("strategies") or []:
+            b64 = s.get("ref") or ""
+            if s.get("kind") != "wave" or b64 not in score \
+                    or s.get("id") == mine.get("id"):
+                continue
+            r2 = score[b64][0]
+            if r2 < self.MIN_NCC or r2 < best - 1e-9:
+                continue
+            # bem acima de toda foto de outro mapa
+            rivals = [v[0] for k, v in score.items() if k != b64 and not any(
+                name(o) == name(s) for o in self.plan["strategies"]
+                if o.get("ref") == k)]
+            if rivals and r2 - max(rivals) < self.NCC_MARGIN:
                 continue
             if (s.get("game") or {}).get("difficulty", "").lower() == mode:
-                return (json.loads(json.dumps(s)), got), None
+                return (json.loads(json.dumps(s)), refs[b64]) + \
+                    score[b64][1:], None
             elsewhere = elsewhere or s
         if elsewhere is not None:
             return None, _("This map is the one of {name}, but that strategy "
                            "is for another mode.", name=elsewhere["name"])
         return None, ""
+
+    def _walk(self, key, seconds, jump=False):
+        """Anda segurando a tecla. jump segura o Espaço junto: pulando, o
+        personagem não senta no trenzinho da sala de votação (ele passa
+        entre a chegada e as placas) e sai dele se já estiver sentado."""
+        seconds = min(seconds, self.WALK_MAX)
+        if seconds < 0.04:
+            return
+        code = KEYS[key]
+        if jump:
+            self._set(KEYS["Space"], True)
+        self._set(code, True)
+        try:
+            self._sleep(seconds)
+        finally:
+            self._set(code, False)
+            if jump:
+                self._set(KEYS["Space"], False)
+
+    def _walk_to(self, ref, du, dv):
+        """Anda até o centro da foto ficar no centro da tela: um eixo de
+        cada vez, de novo até ficar perto. Medido no U-Turn: andar 1 s
+        mexe a vista 0,28 altura de tela, e o centro da foto anda para o
+        lado contrário do personagem."""
+        for _i in range(self.WALK_TRIES):
+            if abs(du) < self.WALK_CLOSE and abs(dv) < self.WALK_CLOSE:
+                break
+            steps = (("A" if du < 0 else "D", abs(du) / self.WALK_SPEED),
+                     ("S" if dv > 0 else "W", abs(dv) / self.WALK_SPEED))
+            for key, sec in steps:
+                self._walk(key, sec)
+            self._sleep(0.6)
+            r, ndu, ndv = tds_coarse(ref, self._eyes().rgb)
+            if r < self.LOST_NCC:
+                # perdeu o mapa de vista (preso ou fora dele): volta
+                back = {"A": "D", "D": "A", "W": "S", "S": "W"}
+                for key, sec in reversed(steps):
+                    self._walk(back[key], sec)
+                self._sleep(0.6)
+                self._log(_("Could not walk to the start spot of the "
+                            "strategy, playing from here."))
+                r, ndu, ndv = tds_coarse(ref, self._eyes().rgb)
+                du, dv = ndu, ndv
+                break
+            du, dv = ndu, ndv
+        # o fino: mais detalhe, mesmo lugar
+        r, fdu, fdv = tds_coarse(ref, self._eyes().rgb, h=120, soft=1)
+        if abs(fdu - du) < 0.05 and abs(fdv - dv) < 0.05:
+            du, dv = fdu, fdv
+        return du, dv
 
     # ------------------------------------------------------ as ações --
     def _act(self, a, until_wave=None):
@@ -19418,6 +20099,28 @@ TRANSLATIONS = {
             "Frost",
         "Hardcore":
             "Hardcore",
+        "Map vote: could not see the map boards.":
+            "Votação: não deu para ver as placas dos mapas.",
+        "Map vote: {maps}.":
+            "Votação: {maps}.",
+        "Map vote: none of these maps has a strategy.":
+            "Votação: nenhum destes mapas tem estratégia.",
+        "Map vote: voted for {map}.":
+            "Votação: votou em {map}.",
+        "an unknown map":
+            "um mapa desconhecido",
+        "Map vote: could not reach the board.":
+            "Votação: não conseguiu chegar na placa.",
+        "Learned the map board of {map}.":
+            "Aprendeu a placa do mapa {map}.",
+        "Could not walk to the start spot of the strategy, playing from here.":
+            "Não deu para andar até o ponto de começo da estratégia, jogando daqui.",
+        "no strategy":
+            "sem estratégia",
+        "Closing the game to open it again by the link.":
+            "Fechando o jogo para abrir de novo pelo link.",
+        "No strategy has this map: closing the game to vote again.":
+            "Nenhuma estratégia tem este mapa: fechando o jogo para votar de novo.",
     },
 }
 LANGS = {"English": "en_US", "Português (BR)": "pt_BR"}
@@ -22698,6 +23401,16 @@ class TowerTab(QWidget):
         self.link_note.setVisible(bool(self.link_note.text()))
 
     # -------------------------------------------------------- estratégia --
+    def _game_link(self):
+        """O link das Configurações; vazio e a estratégia por onda (TDS),
+        o do Tower Defense Simulator."""
+        link = tower_link(self.c["link"])
+        if not link and not self.c["link"].strip():
+            s = self._strategy()
+            if s is not None and s.get("kind") == "wave":
+                link = TDS_LINK
+        return link
+
     def _strategy(self):
         sid = self.c["current"]
         return next((s for s in self.c["strategies"] if s["id"] == sid),
@@ -23555,13 +24268,13 @@ class TowerTab(QWidget):
             self.error.setText(self.dock.error or _("The Dock did not "
                                                     "open."))
             return
-        if tower_link(self.c["link"]):
+        if self._game_link():
             self._join()
         else:
             self.dock.launch()
 
     def _join(self):
-        link = tower_link(self.c["link"])
+        link = self._game_link()
         if not link:
             self.error.setText(self.link_note.text() or _(
                 "Put the game link in Settings: a Roblox game page or a "
@@ -23633,7 +24346,7 @@ class TowerTab(QWidget):
         self.b_dock.setEnabled(self.dock.state != "starting")
         self.b_in.setEnabled(on)
         self.b_out.setEnabled(on)
-        self.b_join.setEnabled(bool(tower_link(self.c["link"])))
+        self.b_join.setEnabled(bool(self._game_link()))
         self.b_cam.setEnabled(on and not busy and not rec)
         # uma estratégia por onda (as prontas) não se edita aqui: os
         # lugares são da vista do TDM e as ações vão por onda

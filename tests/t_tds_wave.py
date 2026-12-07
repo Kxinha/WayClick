@@ -120,27 +120,198 @@ def strat(sid, name, ref, mode="easy"):
 
 
 class Stub:
-    MIN_VOTES = a.TdsRunner.MIN_VOTES
-    _match_ref = a.TdsRunner._match_ref
-    _other_for_map = a.TdsRunner._other_for_map
+    MIN_NCC = a.TdsRunner.MIN_NCC
+    NCC_TIE = a.TdsRunner.NCC_TIE
+    NCC_MARGIN = a.TdsRunner.NCC_MARGIN
+    _pick_map = a.TdsRunner._pick_map
 
+
+# um mapa de verdade tem formas grandes (o caminho, a grama, as pedras)
+big = rng.integers(0, 255, (16, 28, 3)).astype(np.uint8)
+world = big.repeat(48, 0).repeat(48, 1)[:720, :1280]
+other = rng.integers(0, 255, (16, 28, 3)).astype(np.uint8) \
+    .repeat(48, 0).repeat(48, 1)[:720, :1280]
+ref = world[:, 640 - 421:640 + 421][..., 1]
+moved = np.roll(np.roll(world, 36, 1), -18, 0)
+far = np.roll(np.roll(world, -216, 1), 144, 0)      # 0,3 e 0,2 de tela
+r, du, dv = a.tds_coarse(ref, far)
+check("the long range photo search finds a view far from the spot",
+      abs(du * 720 + 216) <= 14 and abs(dv * 720 - 144) <= 14 and r > 0.4,
+      (r, du * 720, dv * 720))
+r2, _du, _dv = a.tds_coarse(ref, other)
+check("and scores another map lower", r2 < r - 0.1, (r, r2))
 
 frame = a.TdsEyes(moved)
 here, there = jpeg(ref), jpeg(other[:, 219:1061][..., 1])
 mine = strat("a", "Wrong map", there)
+mine["game"]["map"] = "Elsewhere"
 st = Stub()
+right = strat("c", "Right map", here)
+right["game"]["map"] = "Here"
 st.plan = {"strategies": [mine, strat("b", "Other mode", here, "molten"),
-                          strat("c", "Right map", here)]}
-check("the photo of the chosen strategy says the map is another one",
-      st._match_ref(mine, frame) is None)
-got, why = st._other_for_map(mine, frame)
+                          right]}
+got, why = st._pick_map(mine, frame)
 check("the strategy of the same mode with this map's photo takes the match",
       got is not None and got[0]["name"] == "Right map" and not why,
       (got and got[0]["name"], why))
 st.plan["strategies"].pop()
-got, why = st._other_for_map(mine, frame)
+got, why = st._pick_map(mine, frame)
 check("one of another mode is only told, not played",
       got is None and "Other mode" in why, why)
+got, why = st._pick_map(right, frame)
+check("the chosen strategy on its own map plays it",
+      got is not None and got[0] is right, why)
+# meio tapado (torres e inimigos de uma partida em andamento): bate menos
+# que a foto limpa de outra estratégia, mas o farm começou nesta partida
+half = ref.copy()
+half[:, :300] = other[:, 219:519][..., 1]
+part = strat("d", "Mine mid match", jpeg(half))
+part["game"]["map"] = "Mine"
+st.plan["strategies"].append(right)
+st.plan["strategies"].append(part)
+got, why = st._pick_map(part, frame)
+check("a weaker photo of the chosen map is not trusted after a lobby",
+      got is None or got[0] is not part, (got and got[0]["name"], why))
+st.trust_mine = True
+got, why = st._pick_map(part, frame)
+check("but it is when the farm started inside the match",
+      got is not None and got[0] is part, why)
+st.trust_mine = False
+
+# ------------------------------------ placas andando de lado --
+s = a.tds_shift_1d([572, 778, 979, 1246], [796, 998, 1260], 22)
+check("the boards' sideways shift is found with one board hidden",
+      abs(s - 17) < 6, s)
+s = a.tds_shift_1d([896, 1100], [698, 898, 1103], 22)
+check("a board coming back into view does not fool the shift",
+      abs(s) < 6, s)
+check("no boards in common is no shift",
+      a.tds_shift_1d([], [500], 20) == 0.0)
+
+# ------------------------------------ placas gêmeas na votação --
+# três placas do mesmo mapa; a escolhida some atrás do nome do personagem
+# quando chega no meio (visto ao vivo: o passo ia e voltava entre as gêmeas)
+class Walker:
+    SIG_TRACK, E_HOLD, STRAFE_Z = (a.TdsRunner.SIG_TRACK,
+                                   a.TdsRunner.E_HOLD, a.TdsRunner.STRAFE_Z)
+    _vote_board = a.TdsRunner._vote_board
+
+    def __init__(self):
+        self.off, self.z, self.pressed, self.e_on = 0.0, 33.0, None, None
+        self.world = [372.0, 584.0, 775.0, 1008.0]
+        self.walks = []
+
+    def view(self):
+        return [(x - self.off, 310.0, self.z) for x in self.world]
+
+    def _eyes(self):
+        w = self
+
+        class Eyes:
+            s, W = 1.0, 1280
+
+            def vote_boards(self):
+                v = w.view()
+                return [o for i, o in enumerate(v)
+                        if not (i == 1 and abs(o[0] - 640) < 90)]
+
+            def board_sig(self, o):
+                i = min(range(4), key=lambda k: abs(w.view()[k][0] - o[0]))
+                return np.full(4, 1.0 if i else 0.0)
+
+            def vote_prompt(self):
+                t = w.view()[1]
+                return (t[0] - 2 * t[2], 300, 40) \
+                    if abs(t[0] - 2 * t[2] - 640) < 50 else None
+        return Eyes()
+
+    def _walk(self, key, secs, jump=False):
+        self.walks.append(key)
+        if key in "AD":
+            # ao vivo um passo curto andou só um quinto do previsto
+            self.off += (-1 if key == "A" else 1) * secs * 0.2 * self.STRAFE_Z \
+                * self.z
+        elif key == "W":
+            self.z = min(45.0, self.z + 2)
+
+    def _set(self, code, down):
+        if down and code == a.KEYS["E"]:
+            p = self._eyes().vote_prompt()
+            self.e_on = p is not None
+
+    def _voted(self):
+        return bool(self.e_on)
+
+    def _sleep(self, t):
+        pass
+
+    def _hop(self):
+        pass
+
+
+real_sim = a.tds_sig_sim
+a.tds_sig_sim = lambda x, y: 1.0 if (x == y).all() else 0.0
+wk = Walker()
+ok = wk._vote_board(wk.view()[1], np.full(4, 1.0))
+a.tds_sig_sim = real_sim
+check("a board whose map is also on its neighbours still gets the vote",
+      ok, (wk.walks[-12:], wk.off))
+check("without going back and forth between the twins",
+      "".join(wk.walks).count("AD") + "".join(wk.walks).count("DA") <= 1,
+      "".join(wk.walks))
+
+# ------------------------------------ o aviso E Votar do jogo --
+snow = np.full((720, 1280, 3), (190, 205, 225), np.uint8)
+eyes0 = a.TdsEyes(snow.copy())
+check("no vote prompt on plain snow", eyes0.vote_prompt() is None,
+      eyes0.vote_prompt())
+pr = snow.copy()
+pr[280:323, 600:648] = (207, 219, 232)
+pr[288:315, 614:620] = (124, 124, 124)          # o E
+pr[288:292, 614:634] = (124, 124, 124)
+pr[300:303, 614:630] = (124, 124, 124)
+pr[311:315, 614:634] = (124, 124, 124)
+pr[323:328, 600:648] = (161, 179, 202)          # a borda de baixo
+got = a.TdsEyes(pr).vote_prompt()
+check("the E Vote prompt is found where it is",
+      got is not None and abs(got[0] - 623.5) < 3 and abs(got[1] - 301) < 3,
+      got)
+flat = snow.copy()
+flat[280:323, 600:648] = (207, 219, 232)        # quadrado liso, sem o E
+check("a plain square of that color is not the prompt",
+      a.TdsEyes(flat).vote_prompt() is None)
+
+# ------------------------------------ as placas da sala de votação --
+salmon = (252, 110, 118)
+room = np.full((720, 1280, 3), 200, np.uint8)
+thumbs = [rng.integers(0, 200, (4, 8, 3)).astype(np.uint8)
+          .repeat(18, 0).repeat(16, 1) for _i in range(4)]
+for i, x in enumerate((300, 520, 740, 960)):
+    room[282 - 16:282 + 16, x - 16:x + 16] = salmon
+    room[282 - 75:282 - 3, x - 128:x] = thumbs[i]
+eyes = a.TdsEyes(room)
+bs = eyes.vote_boards()
+check("the four vote buttons are found",
+      [round(b[0]) for b in bs] == [300, 520, 740, 960], bs)
+sigs = [eyes.board_sig(b) for b in bs]
+room2 = np.roll(room, 3, 1)
+sigs2 = [a.TdsEyes(room2).board_sig(b)
+         for b in a.TdsEyes(room2).vote_boards()]
+sim = np.array([[a.tds_sig_sim(p, q) for q in sigs2] for p in sigs])
+check("a board looks like itself a little moved and not like the others",
+      all(sim[i, i] > a.TDS_SIG_SAME for i in range(4)) and
+      all(sim[i, j] < a.TDS_SIG_SAME for i in range(4) for j in range(4)
+          if i != j), str(np.round(sim, 2)))
+a.tds_board_learn("Here", sigs[2])
+lib = a.tds_board_lib()
+check("a learned board is kept in the library",
+      any(n == "Here" for n, _g in lib), [n for n, _g in lib])
+check("and names that board later",
+      a.TdsRunner._label(None, sigs2[2], lib) == "Here")
+banner = room.copy()
+banner[172:198, 270:1010] = (230, 30, 30)
+check("the red vote banner is seen, and not without it",
+      a.TdsEyes(banner).vote_banner() > 0.9 and eyes.vote_banner() < 0.1)
 
 # ------------------------------------------- a torre na mão na neve --
 snow = np.full((720, 1280, 3), 232, np.uint8)

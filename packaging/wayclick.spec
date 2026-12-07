@@ -6,7 +6,7 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.19.1
+Version:        1.20.0
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
@@ -77,6 +77,12 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Mon Dec 07 2026 Kxinha <noreply@github.com> - 1.20.0-1
+- Tower Defense: walks to the map vote boards and presses E Vote by
+  itself, learns each board's photo, skips maps no strategy plays,
+  closes and reopens the game when a match lands on such a map or the
+  lobby never shows, trusts the chosen map when started mid match.
+
 * Sun Dec 06 2026 Kxinha <noreply@github.com> - 1.19.1-1
 - Tower Defense: a click the game answers with "you can't place here"
   moves on to the next point at once. Reconnect verified in game.

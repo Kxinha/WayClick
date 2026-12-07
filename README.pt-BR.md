@@ -763,17 +763,31 @@ O SirLuxi gravou elas para o Tower Defense Macro. As torres dos espaços 1 a
 Uma estratégia por onda lê a tela do jogo e não precisa de nenhuma imagem da
 aba Telas:
 
-1. No lobby principal ela aperta JOGAR, o modo da estratégia e Solo, e
-   depois Pronto na votação do mapa. O mapa vem da votação, como no Tower
-   Defense Macro sem VIP nem servidor privado, então abra o seu servidor
-   privado (o link do jogo nos Ajustes) para cair sempre no mapa certo.
-2. Quando a partida carrega ela alinha a câmera e compara a vista com uma
-   foto pequena do mapa que vem com a estratégia. O personagem nasce num
-   lugar um pouco diferente a cada partida e a câmera segue ele, então a
-   foto diz quanto cada lugar andou. Quando a foto não bate (outro mapa), ela
-   olha as fotos das suas outras estratégias: uma do mesmo modo feita para o
-   mapa sorteado joga essa partida no lugar, e a escolhida volta na próxima.
-   Quando nenhuma bate, os lugares ficam como estão e o registro avisa.
+1. No lobby principal ela aperta JOGAR, o modo da estratégia e Solo. Na sala
+   de votação ela anda até as placas (pulando, para não sentar no trenzinho
+   que passa no caminho) e reconhece os mapas pela miniatura de cada placa.
+   Um mapa que tem estratégia do mesmo modo ganha o voto: ela anda até a
+   placa e aperta E quando o aviso **E Votar** do jogo é o daquela placa.
+   Sem nenhum, ela usa o **Veto** (um por sala) e olha as quatro novas. Sem
+   nenhum ainda, ela vota numa placa que não conhece para aprender qual mapa
+   ela é. As miniaturas aprendidas ficam em
+   `~/.local/share/wayclick/tds-boards.json`, então o voto acerta mais a
+   cada partida. Sozinho na sala, o seu voto decide o mapa.
+2. Quando a partida carrega ela alinha a câmera (afasta tudo e inclina até o
+   fim, a mesma vista das fotos) e compara a vista com uma foto pequena do
+   mapa que vem com a estratégia. O personagem nasce num lugar um pouco
+   diferente a cada partida e a câmera segue ele, então ela anda com o
+   personagem até o ponto de onde a foto foi tirada, e os lugares das torres
+   caem no lugar certo. Quando a foto não bate (outro mapa), ela olha as
+   fotos das suas outras estratégias: uma do mesmo modo feita para o mapa
+   sorteado joga essa partida no lugar, e a escolhida volta na próxima.
+   Quando nenhuma bate, a placa daquele mapa fica marcada como sem
+   estratégia e ela fecha o jogo, que abre de novo pelo link para votar
+   outra vez, em vez de perder a partida com as torres fora do lugar. Se
+   você liga o farm já dentro de uma partida, ela confia no mapa da
+   estratégia escolhida e usa a foto só para achar o ponto.
+   Desligue a **Vibração da Câmera** nas Configurações do jogo
+   (Jogabilidade): ela sacode a vista e atrapalha a comparação com a foto.
 3. Ela põe as torres de antes do Pronto, aperta Pronto e segue a linha do
    tempo onda a onda, lendo o número da onda e o dinheiro na tela. Uma ação
    espera o dinheiro antes da próxima ir. A torre é clicada no lugar dela, e
@@ -790,7 +804,11 @@ aba Telas:
    habilidades do Commander e do Hacker de uma estratégia também são usadas,
    mas ainda não foram testadas no jogo, e o Kingpin fica de fora.
 5. No fim ela joga de novo ou recomeça, como a estratégia manda, e o aviso
-   Desconectado do Roblox é respondido com Reconectar.
+   Desconectado do Roblox é respondido com Reconectar. Quando o lobby não
+   aparece (um Reconectar que caiu na tela inicial do Roblox), ela fecha o
+   jogo e abre de novo pelo link. Com o link vazio nos Ajustes, uma
+   estratégia por onda usa o do Tower Defense Simulator
+   (`roblox://placeId=3260590327`).
 
 Essas estratégias não se editam na aba, já que os lugares delas são pontos
 da vista do Tower Defense Macro, mas **Exportar…** compartilha elas como
