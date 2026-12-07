@@ -770,8 +770,10 @@ aba Telas:
 2. Quando a partida carrega ela alinha a câmera e compara a vista com uma
    foto pequena do mapa que vem com a estratégia. O personagem nasce num
    lugar um pouco diferente a cada partida e a câmera segue ele, então a
-   foto diz quanto cada lugar andou. Quando a foto não bate (outro mapa), os
-   lugares ficam como estão e o registro avisa.
+   foto diz quanto cada lugar andou. Quando a foto não bate (outro mapa), ela
+   olha as fotos das suas outras estratégias: uma do mesmo modo feita para o
+   mapa sorteado joga essa partida no lugar, e a escolhida volta na próxima.
+   Quando nenhuma bate, os lugares ficam como estão e o registro avisa.
 3. Ela põe as torres de antes do Pronto, aperta Pronto e segue a linha do
    tempo onda a onda, lendo o número da onda e o dinheiro na tela. Uma ação
    espera o dinheiro antes da próxima ir. A torre é clicada no lugar dela, e

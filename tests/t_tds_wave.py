@@ -97,6 +97,51 @@ check("the photo finds how far the view moved",
 du, dv, votes = a.tds_shift(ref, other)
 check("and says so when the map is another one", votes < 3, votes)
 
+# ------------------------------------ a estratégia do mapa sorteado --
+import base64                                                # noqa: E402
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice    # noqa: E402
+from PySide6.QtGui import QImage                             # noqa: E402
+
+
+def jpeg(gray):
+    g = np.ascontiguousarray(gray)
+    img = QImage(g.data, g.shape[1], g.shape[0], g.shape[1],
+                 QImage.Format_Grayscale8).scaled(234, 200)
+    ba = QByteArray()
+    buf = QBuffer(ba)
+    buf.open(QIODevice.WriteOnly)
+    img.save(buf, "JPG", 90)
+    return base64.b64encode(bytes(ba)).decode()
+
+
+def strat(sid, name, ref, mode="easy"):
+    return {"id": sid, "name": name, "kind": "wave", "ref": ref,
+            "game": {"difficulty": mode}, "timeline": []}
+
+
+class Stub:
+    MIN_VOTES = a.TdsRunner.MIN_VOTES
+    _match_ref = a.TdsRunner._match_ref
+    _other_for_map = a.TdsRunner._other_for_map
+
+
+frame = a.TdsEyes(moved)
+here, there = jpeg(ref), jpeg(other[:, 219:1061][..., 1])
+mine = strat("a", "Wrong map", there)
+st = Stub()
+st.plan = {"strategies": [mine, strat("b", "Other mode", here, "molten"),
+                          strat("c", "Right map", here)]}
+check("the photo of the chosen strategy says the map is another one",
+      st._match_ref(mine, frame) is None)
+got, why = st._other_for_map(mine, frame)
+check("the strategy of the same mode with this map's photo takes the match",
+      got is not None and got[0]["name"] == "Right map" and not why,
+      (got and got[0]["name"], why))
+st.plan["strategies"].pop()
+got, why = st._other_for_map(mine, frame)
+check("one of another mode is only told, not played",
+      got is None and "Other mode" in why, why)
+
 # ------------------------------------------- a torre na mão na neve --
 snow = np.full((720, 1280, 3), 232, np.uint8)
 check("snow with nothing in hand is not a tower in hand",

@@ -759,7 +759,10 @@ pictures:
    a small photo of the map that comes with the strategy. Your character
    spawns at a slightly different spot each match and the camera follows it,
    so the photo tells how far every spot moved. When the photo does not match
-   (another map), the spots are used as they are and the log says so.
+   (another map), it looks at the photos of your other strategies: one of the
+   same mode made for the map that came up plays this match instead, and the
+   chosen one is back for the next match. When none matches, the spots are
+   used as they are and the log says so.
 3. It places the towers that go before Ready, presses Ready and follows the
    timeline wave by wave, reading the wave number and the cash on the screen.
    An action waits for the cash before the next one goes. A tower is clicked

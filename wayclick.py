@@ -39,7 +39,7 @@ except ImportError:
              "python3-pyside6.qtmultimedia\n"
              "  any distro:    pip install --user PySide6")
 
-VERSION = "1.18.1"
+VERSION = "1.19.0"
 HOMEPAGE = "https://github.com/Kxinha/WayClick"
 
 # ------------------------------------------------------------ updates ----
@@ -14657,17 +14657,21 @@ class TdsRunner(TowerRunner):
             self._leave(e.end(), "restart")
         if not self._lobby():
             return False
+        base = self.plan["strategy"]    # a do mapa vale só uma partida
         try:
-            result = self._wave_match()
-        except _Jump as j:
-            if j.to not in ("victory", "defeat", "over"):
-                raise
-            result = j.to
-        self._let_go()
-        if result is None:
-            return False
-        self._end(result)
-        return True
+            try:
+                result = self._wave_match()
+            except _Jump as j:
+                if j.to not in ("victory", "defeat", "over"):
+                    raise
+                result = j.to
+            self._let_go()
+            if result is None:
+                return False
+            self._end(result)
+            return True
+        finally:
+            self.plan["strategy"] = base
 
     def _lobby(self):
         """Do lobby principal até a partida: JOGAR, o modo da estratégia,
@@ -14750,6 +14754,7 @@ class TdsRunner(TowerRunner):
         if p["camera"]:
             self._camera()
         self._align()
+        s = self.plan["strategy"]          # pode ter trocado pelo mapa
         todo = list(s["timeline"])
         pre = [a for a in todo if a["wave"] == 0]
         todo = [a for a in todo if a["wave"] > 0]
@@ -14819,20 +14824,64 @@ class TdsRunner(TowerRunner):
         self._sleep(0.3 * self.k)
 
     def _align(self):
-        """Acha o desvio da vista pela imagem de referência do mapa."""
+        """Acha o desvio da vista pela foto do mapa da estratégia. Sem VIP
+        o mapa vem do sorteio; quando a foto não bate e outra estratégia por
+        onda da lista, do mesmo modo, tem a foto deste mapa, a partida segue
+        com ela (a escolhida volta para o próximo lobby)."""
         self.d = (0.0, 0.0)
-        ref = tds_ref_gray(self.plan["strategy"].get("ref") or "")
-        if ref is None:
-            return
         e = self._eyes()
-        du, dv, votes = tds_shift(ref, e.rgb)
-        if votes >= self.MIN_VOTES and abs(du) < 0.2 and abs(dv) < 0.2:
+        mine = self.plan["strategy"]
+        got = self._match_ref(mine, e)
+        if got is None:
+            other, why = self._other_for_map(mine, e)
+            if other is not None:
+                got = other[1]
+                self.plan["strategy"] = other[0]
+                self._log(_("This map is the one of {name}: playing it this "
+                            "match.", name=other[0]["name"]))
+            elif why:
+                self._log(why)
+        if got is not None:
+            du, dv = got
             self.d = (du, dv)
             self._log(_("View lined up with the map picture: moved "
                         "{x:+.0f}, {y:+.0f} px.", x=du * e.H, y=dv * e.H))
-        else:
+        elif tds_ref_gray(mine.get("ref") or "") is not None:
             self._log(_("The map picture did not match the view, using the "
                         "spots as they are."))
+
+    def _match_ref(self, s, e):
+        """O desvio (du, dv) se a foto da estratégia é deste mapa."""
+        ref = tds_ref_gray(s.get("ref") or "")
+        if ref is None:
+            return None
+        du, dv, votes = tds_shift(ref, e.rgb)
+        if votes >= self.MIN_VOTES and abs(du) < 0.2 and abs(dv) < 0.2:
+            return du, dv
+        return None
+
+    def _other_for_map(self, mine, e):
+        """Outra estratégia por onda da lista com a foto deste mapa:
+        ((estratégia, desvio), None), ou (None, aviso) quando só há uma de
+        outro modo, ou (None, "")."""
+        mode = (mine.get("game") or {}).get("difficulty", "").lower()
+        seen, elsewhere = {}, None      # foto -> desvio (uma conta cada)
+        for s in self.plan.get("strategies") or []:
+            if s.get("kind") != "wave" or s.get("id") == mine.get("id") \
+                    or not s.get("ref"):
+                continue
+            if s["ref"] not in seen:
+                seen[s["ref"]] = self._match_ref(s, e)
+            got = seen[s["ref"]]
+            if got is None:
+                continue
+            if (s.get("game") or {}).get("difficulty", "").lower() == mode:
+                return (json.loads(json.dumps(s)), got), None
+            elsewhere = elsewhere or s
+        if elsewhere is not None:
+            return None, _("This map is the one of {name}, but that strategy "
+                           "is for another mode.", name=elsewhere["name"])
+        return None, ""
 
     # ------------------------------------------------------ as ações --
     def _act(self, a, until_wave=None):
@@ -19279,6 +19328,10 @@ TRANSLATIONS = {
             "Vista alinhada pela foto do mapa: deslocada {x:+.0f}, {y:+.0f} px.",
         "The map picture did not match the view, using the spots as they are.":
             "A foto do mapa não bateu com a vista, os lugares ficam como estão.",
+        "This map is the one of {name}: playing it this match.":
+            "Este mapa é o de {name}: ela joga esta partida.",
+        "This map is the one of {name}, but that strategy is for another mode.":
+            "Este mapa é o de {name}, mas essa estratégia é de outro modo.",
         "Back to the lobby.":
             "De volta ao lobby.",
         "Playing again.":
