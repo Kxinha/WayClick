@@ -792,8 +792,11 @@ WayClick and 4% for the KWin of the Dock. The strategies by wave were played
 in Tower Defense Simulator itself, in Sober in a nested KWin with a test
 account: placing, upgrading, Ready, Skip wave, defeat, Restart, Return to
 Lobby, the lobby and a whole Easy match won to wave 20 and back to the
-lobby. Reconnect and the Commander, Hacker and DJ abilities were not played
-there yet. Check the rules of the game first, since
+lobby. Reconnect too, twice: after Roblox kicked the idle account and after
+the network of the test account was cut in the middle of a match, both times
+back to the lobby and into a new match on their own. The Commander, Hacker and
+DJ abilities were not played there yet (the test account does not have those
+towers). Check the rules of the game first, since
 many online games ban automated farming.
 
 ### Sober accounts

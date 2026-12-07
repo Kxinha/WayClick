@@ -39,7 +39,7 @@ except ImportError:
              "python3-pyside6.qtmultimedia\n"
              "  any distro:    pip install --user PySide6")
 
-VERSION = "1.19.0"
+VERSION = "1.19.1"
 HOMEPAGE = "https://github.com/Kxinha/WayClick"
 
 # ------------------------------------------------------------ updates ----
@@ -13938,6 +13938,7 @@ TDS_GLYPHS = {
 TDS_WAVE_ROI = (300, 55, 470, 105)      # "1 / 20" debaixo de "Onda:"
 TDS_CASH_ROI = (888, 638, 1010, 668)    # "$1,234" ao lado da nota verde
 TDS_COUNT_ROI = (888, 676, 960, 704)    # "8 / 40" torres no mapa
+TDS_NOPE_ROI = (540, 95, 740, 300)      # "Você não pode colocar aqui"
 TDS_READY = (690, 128)                  # o botão Pronto (verde, largo)
 TDS_SKIP_YES = (680, 172)               # Pular Onda?: o quadrado verde
 TDS_SKIP_NO = (727, 172)                # e o vermelho ao lado
@@ -14119,6 +14120,17 @@ class TdsEyes:
             if a.isdigit():
                 return int(a), int(b) if b.isdigit() else 0
         return None
+
+    def nope(self):
+        """Quantas linhas vermelhas "Você não pode colocar aqui" estão na
+        tela (o jogo empilha uma a cada clique num lugar ruim)."""
+        x0, y0, x1, y1 = self.box(TDS_NOPE_ROI)
+        a = self.rgb[y0:y1, x0:x1].astype(self.np.int16)
+        if not a.size:
+            return 0
+        m = (a[..., 0] > 200) & (a[..., 1] < 70) & (a[..., 2] < 70)
+        rows = m.sum(1) >= 50 * self.s
+        return int(rows[0]) + int((rows[1:] & ~rows[:-1]).sum())
 
     def towers(self):
         """Quantas torres estão no mapa, do "8 / 40" (a barra não está nos
@@ -14955,16 +14967,20 @@ class TdsRunner(TowerRunner):
             # nem aparece a torre); clicar num lugar ruim não custa nada no
             # jogo, então a prova é o clique: sai da mão e o dinheiro cai
             seen = "bad"
+            nope = self._eyes().nope()
             self._pclick("left")
             for _i in range(5):
                 self._sleep(0.15)
                 e2 = self._eyes()
-                if e2.hand(px, py):
-                    continue
                 # o contador de torres é a prova; sem ele, o dinheiro
                 n2 = e2.towers()
+                up = count is not None and n2 is not None and n2 > count
+                if not up and e2.nope() > nope:
+                    break               # o jogo disse que ali não pode
+                if not up and e2.hand(px, py):
+                    continue
                 if count is not None and n2 is not None:
-                    ok = n2 > count
+                    ok = up
                 else:
                     now = e2.cash()
                     ok = cash is None or now is None or now < cash
