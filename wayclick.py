@@ -8,14 +8,16 @@ import signal, subprocess, sys, tempfile, threading, time, unicodedata
 import urllib.error, urllib.parse, urllib.request, wave
 
 try:
-    from PySide6.QtCore import (Qt, QEvent, QObject, QPointF, QRectF, QSize,
-                                QTimer, QUrl, Signal, Slot)
+    from PySide6.QtCore import (Qt, QEvent, QObject, QPointF, QRect, QRectF,
+                                QSize, QTimer, QUrl, Signal, Slot)
     from PySide6.QtGui import (QAction, QActionGroup, QBrush, QColor,
-                               QDesktopServices, QFontDatabase, QIcon,
+                               QDesktopServices, QFontDatabase,
+                               QGuiApplication, QIcon,
                                QImage, QLinearGradient,
-                               QKeySequence, QPainter, QPainterPath, QPalette,
-                               QPen, QPixmap,
-                               QShortcut)
+                               QKeySequence, QPainter, QPainterPath,
+                               QPainterPathStroker, QPalette,
+                               QPen, QPixmap, QRasterWindow,
+                               QShortcut, QSurfaceFormat)
     from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView,
                                    QApplication,
                                    QCheckBox, QComboBox, QDialog,
@@ -39,7 +41,7 @@ except ImportError:
              "python3-pyside6.qtmultimedia\n"
              "  any distro:    pip install --user PySide6")
 
-VERSION = "1.20.0"
+VERSION = "1.21.0"
 HOMEPAGE = "https://github.com/Kxinha/WayClick"
 
 # ------------------------------------------------------------ updates ----
@@ -2968,6 +2970,11 @@ def normalize_macro(m):
         "limit": _num(m.get("limit", 0), 0, 0, MAX_RUNS, int),
         "steps": steps[:MAX_STEPS],
     }
+    # a tecla que liga e desliga só este macro (como um Suspend dele); a
+    # chave só existe quando escolhida, então os macros de antes ficam iguais
+    sw = _num(m.get("switch", 0), 0, 0, 0x2ff, int)
+    if sw and not is_button(sw):
+        out["switch"] = sw
     # joga dentro da Doca; a chave só existe quando ligada, então os macros
     # de antes ficam iguais byte a byte
     if m.get("dock") is True:
@@ -8745,19 +8752,39 @@ callDBus("%(svc)s", "%(path)s", "%(iface)s", "answer",
 
 # #IfWinActive: um script que fica carregado e conta cada troca de janela
 # ativa (e de título dela), para o atalho decidir na hora, sem perguntar.
+# Desde 1.21.0 conta também se ela cobre a tela inteira (full): tela cheia
+# de verdade ou uma janela sem borda do tamanho da tela, como muitos jogos
+# fazem. A mira só aparece assim, se pedirem.
 KWIN_TRACK_JS = """
 var wcSeen = {};
+var wcLast = null;
+function wcFull(w) {
+  if (!w) return false;
+  if (w.fullScreen) return true;
+  try {
+    var a = workspace.clientArea(KWin.FullScreenArea, w);
+    var g = w.frameGeometry;
+    return g.x <= a.x && g.y <= a.y && g.x + g.width >= a.x + a.width &&
+           g.y + g.height >= a.y + a.height;
+  } catch (e) { return false; }
+}
 function wcTell(w) {
   var o = w ? {cls: String(w.resourceClass), name: String(w.resourceName),
-               title: String(w.caption)} : {};
-  callDBus("%(svc)s", "%(path)s", "%(iface)s", "active", JSON.stringify(o));
+               title: String(w.caption), full: wcFull(w)} : {};
+  var s = JSON.stringify(o);
+  if (s === wcLast) return;
+  wcLast = s;
+  callDBus("%(svc)s", "%(path)s", "%(iface)s", "active", s);
 }
 function wcActive(w) {
   if (w) {
     var id = String(w.internalId);
-    if (!wcSeen[id] && w.captionChanged) {
+    if (!wcSeen[id]) {
       wcSeen[id] = true;
-      w.captionChanged.connect(function () { if (w.active) wcTell(w); });
+      var again = function () { if (w.active) wcTell(w); };
+      if (w.captionChanged) w.captionChanged.connect(again);
+      if (w.fullScreenChanged) w.fullScreenChanged.connect(again);
+      if (w.frameGeometryChanged) w.frameGeometryChanged.connect(again);
     }
   }
   wcTell(w);
@@ -9442,6 +9469,7 @@ class KWinBridge(QObject):
     registrado lá também.
     """
     IFACE = "org.wayclick.Bridge"
+    active_changed = Signal()           # o vigia contou outra janela ativa
 
     def __init__(self, address=None):
         super().__init__()
@@ -9516,6 +9544,7 @@ class KWinBridge(QObject):
         except ValueError:
             return
         self.active_info = info if isinstance(info, dict) else {}
+        self.active_changed.emit()
 
     def _gdbus(self, *args):
         try:
@@ -20121,6 +20150,128 @@ TRANSLATIONS = {
             "Fechando o jogo para abrir de novo pelo link.",
         "No strategy has this map: closing the game to vote again.":
             "Nenhuma estratégia tem este mapa: fechando o jogo para votar de novo.",
+        "Crosshair":
+            "Mira",
+        "Recoil":
+            "Recoil",
+        "= {n} px down per second held":
+            "= {n} px para baixo por segundo segurando",
+        "Above full screen games the crosshair needs layer-shell-qt (the KDE library the Plasma panel uses) from the same Qt as PySide6. Without it, it is a normal window that a full screen game covers.":
+            "Por cima de jogos em tela cheia a mira precisa do layer-shell-qt (a biblioteca do KDE que o painel do Plasma usa), do mesmo Qt do PySide6. Sem ele, ela é uma janela comum, que um jogo em tela cheia cobre.",
+        "Border":
+            "Borda",
+        "Border:":
+            "Borda:",
+        "Center":
+            "Centralizar",
+        "Choose…":
+            "Escolher…",
+        "Circle":
+            "Círculo",
+        "Circle with a dot":
+            "Círculo com ponto",
+        "Cross":
+            "Cruz",
+        "Cross with a dot":
+            "Cruz com ponto",
+        "T (no top arm)":
+            "T (sem o braço de cima)",
+        "Click a key field and press the key you want. The script's own key (like F1) works the same.":
+            "Clique num campo de tecla e aperte a tecla que quiser. A tecla do próprio script (como o F1) funciona do mesmo jeito.",
+        "Could not create the virtual mouse (/dev/uinput).":
+            "Não deu para criar o mouse virtual (/dev/uinput).",
+        "Could not open the image.":
+            "Não deu para abrir a imagem.",
+        "Crosshair image":
+            "Imagem da mira",
+        "How far the mouse moves down at each step. Fractions add up: 0.5 every 10 ms is 1 every 20 ms.":
+            "Quanto o mouse desce a cada passo. Frações somam: 0,5 a cada 10 ms é 1 a cada 20 ms.",
+        "How long the button is held before the pull starts, for the first shots that barely kick.":
+            "Quanto tempo segurando o botão antes de começar a puxar, para os primeiros tiros que quase não sobem.",
+        "Main screen":
+            "Tela principal",
+        "Negative pulls left, positive pulls right.":
+            "Negativo puxa para a esquerda, positivo para a direita.",
+        "No mouse found in /dev/input.":
+            "Nenhum mouse encontrado em /dev/input.",
+        "No on/off hotkey":
+            "Sem tecla de ligar e desligar",
+        "On/off hotkey":
+            "Liga/desliga",
+        "On/off hotkey:":
+            "Liga/desliga:",
+        "On: hold the left button to pull.":
+            "Ligado: segure o botão esquerdo para puxar.",
+        "One key that turns all the hotkey macros on and off (Suspend in AutoHotkey).":
+            "Uma tecla que liga e desliga todos os macros de atalho (o Suspend do AutoHotkey).",
+        "Only while aiming (right button held too)":
+            "Só mirando (botão direito segurado junto)",
+        "Only while the left button is held; the rest of the mouse is not touched. Start low and raise it until the aim stays still. Games with anti-cheat may treat this as a macro: use it at your own risk in online matches.":
+            "Só enquanto o botão esquerdo está segurado; o resto do mouse não é tocado. Comece baixo e aumente até a mira ficar parada. Jogos com anticheat podem tratar isso como macro: em partidas online, use por sua conta e risco.",
+        "Only while this app is active:":
+            "Só com este app ativo:",
+        "Only while this app is in full screen:":
+            "Só com este app em tela cheia:",
+        "Pull down:":
+            "Puxar para baixo:",
+        "Pull sideways:":
+            "Puxar para o lado:",
+        "Pull the mouse down while shooting":
+            "Puxar o mouse para baixo ao atirar",
+        "RGB (cycle the colors)":
+            "RGB (as cores giram)",
+        "Show the crosshair":
+            "Mostrar a mira",
+        "Stop pulling after:":
+            "Parar de puxar após:",
+        "Stops pulling after this long held, for weapons whose recoil stops climbing.":
+            "Para de puxar depois desse tempo segurando, para armas cujo recoil para de subir.",
+        "The active window is not known (that needs KDE Plasma), so it pulls in every window.":
+            "A janela ativa não é conhecida (isso precisa do KDE Plasma), então puxa em qualquer janela.",
+        "The active window is not known (that needs KDE Plasma), so the crosshair shows all the time.":
+            "A janela ativa não é conhecida (isso precisa do KDE Plasma), então a mira aparece o tempo todo.",
+        "The crosshair stays above every window, even games in full screen, and clicks go through it. Some games already draw their own; it is only a picture, the game does not know about it.":
+            "A mira fica por cima de todas as janelas, até de jogos em tela cheia, e os cliques passam por ela. Alguns jogos já desenham a deles; esta é só uma imagem, o jogo não sabe dela.",
+        "This key shows and hides the crosshair, from inside the game, and the game never receives it.":
+            "Esta tecla mostra e esconde a mira, de dentro do jogo, e o jogo nunca recebe ela.",
+        "This key turns only this macro on and off (its checkbox in the list), from inside the game, and the game never receives it. Turning it off also stops it if it is running.":
+            "Esta tecla liga e desliga só este macro (a caixinha dele na lista), de dentro do jogo, e o jogo nunca recebe ela. Desligar também para o macro se ele estiver rodando.",
+        "This key turns only this macro on and off, from inside the game.":
+            "Esta tecla liga e desliga só este macro, de dentro do jogo.",
+        "This key turns the recoil control on and off, from inside the game, and the game never receives it.":
+            "Esta tecla liga e desliga o controle de recoil, de dentro do jogo, e o jogo nunca recebe ela.",
+        "Time of one full turn of the colors":
+            "Tempo de uma volta inteira das cores",
+        "Waiting for {app} to be active.":
+            "Esperando {app} ficar ativo.",
+        "any app":
+            "qualquer app",
+        "like cs2 or Sober":
+            "como cs2 ou Sober",
+        "on/off: {key}":
+            "liga/desliga: {key}",
+        "{key} turns a macro on and off, so the macro with that hotkey does not run by it.":
+            "{key} liga e desliga um macro, então o macro com esse atalho não roda por ela.",
+        "Shape:":
+            "Formato:",
+        "Opacity:":
+            "Opacidade:",
+        "Arm length:":
+            "Tamanho do braço:",
+        "Thickness:":
+            "Espessura:",
+        "Gap in the middle:":
+            "Espaço no meio:",
+        "Dot size:":
+            "Tamanho do ponto:",
+        "Circle radius:":
+            "Raio do círculo:",
+        "Image size:":
+            "Tamanho da imagem:",
+        "Offset X / Y:":
+            "Deslocamento X / Y:",
+        "Show/hide hotkey:":
+            "Mostrar/esconder:",
     },
 }
 LANGS = {"English": "en_US", "Português (BR)": "pt_BR"}
@@ -21415,6 +21566,19 @@ class MacroDialog(QDialog):
         mod_row.addStretch()
         mod_w = QWidget()
         mod_w.setLayout(mod_row)
+        sw = m.get("switch", 0)
+        self.switch = KeyCatcher(sw, key_label(sw) if sw else _("None"))
+        self.switch.setToolTip(_(
+            "This key turns only this macro on and off (its checkbox in the "
+            "list), from inside the game, and the game never receives it. "
+            "Turning it off also stops it if it is running."))
+        self.switch.changed.connect(self._switch_picked)
+        self.switch_clear = QPushButton("×")
+        self.switch_clear.setFixedWidth(30)
+        self.switch_clear.setToolTip(_("No on/off hotkey"))
+        self.switch_clear.setEnabled(bool(sw))
+        self.switch_clear.clicked.connect(
+            lambda: self.switch.set_key(0, _("None")))
         self.block = QCheckBox(_("Hide the hotkey from other apps"))
         self.block.setChecked(m["block"])
         self.block.setToolTip(_(
@@ -21522,6 +21686,9 @@ class MacroDialog(QDialog):
         form.addRow(self.mods_lbl, mod_w)
         self.mod_w = mod_w
         form.addRow("", self.block)
+        self.switch_lbl = QLabel(_("On/off hotkey:"))
+        form.addRow(self.switch_lbl, _hrow(self.switch, self.switch_clear,
+                                           stretch=False))
         self.win_lbl = QLabel(_("Only in window:"))
         self.win_w = _hrow(self.win_match, b_wins, self.win_not,
                            stretch=False)
@@ -21760,11 +21927,18 @@ class MacroDialog(QDialog):
             return
         self.accept()
 
+    def _switch_picked(self):
+        if is_button(self.switch.code):     # só teclas, como o Suspend
+            self.switch.code, self.switch.name = 0, _("None")
+            self.switch._refresh()
+        self.switch_clear.setEnabled(bool(self.switch.code))
+
     def macro(self):
         mode = self.mode.currentData()
         keyed = mode != "always"
         code = self.hotkey.code if keyed else 0
         return normalize_macro({
+            "switch": self.switch.code,
             "id": self.mid, "name": self.name.text().strip(),
             "enabled": self.enabled, "code": code,
             "key": "" if is_button(code) else self.hotkey.name,
@@ -21819,6 +21993,19 @@ def suspend_clash_text(macros, code, mods, arm_code=0):
     return "\n".join(out)
 
 
+def switch_clash_text(macros):
+    """O aviso de quando a tecla de ligar e desligar de um macro é o atalho
+    de um macro ligado: ela é só de ligar e desligar."""
+    sw = {m["switch"] for m in macros if m.get("switch")}
+    names = sorted({hotkey_label(m) for m in macros
+                    if m.get("enabled", True) and m.get("code") in sw
+                    and m.get("mode") != "always"})
+    if not names:
+        return ""
+    return _("{key} turns a macro on and off, so the macro with that hotkey "
+             "does not run by it.", key=", ".join(names))
+
+
 def import_report(imp, source, arm=None):
     """Texto do que um .ahk vira: um macro por linha e as observações. `arm`
     é (código, nome) da tecla de armar o clique, para avisar se bater."""
@@ -21857,10 +22044,71 @@ class ImportDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(_("Import AutoHotkey"))
         self.resize(560, 380)
+        self.resize(620, 560)
+        self.imp = imp
         text = QPlainTextEdit(import_report(imp, source, arm))
         text.setReadOnly(True)
         col = QVBoxLayout(self)
         col.addWidget(text, 1)
+        # as teclas, trocáveis antes de acrescentar: o F1 de um script vira
+        # o que a pessoa quiser, e cada macro pode ganhar a tecla dele de
+        # ligar e desligar
+        self.rows = []
+        grid = QGridLayout()
+        grid.setColumnStretch(0, 1)
+        head = (_("Macro"), _("Hotkey"), _("On/off hotkey"))
+        for j, t in enumerate(head):
+            lbl = QLabel(f"<b>{html.escape(t)}</b>")
+            grid.addWidget(lbl, 0, j if j < 2 else 2, 1, 1 if j < 2 else 2)
+        for i, m in enumerate(imp.macros[:max(0, room)], 1):
+            name = QLabel(m["name"] or macro_summary(m, 2))
+            name.setToolTip(macro_summary(m, 6))
+            name.setMinimumWidth(80)
+            grid.addWidget(name, i, 0)
+            hk = None
+            if m.get("hotstring") or m["mode"] == "always":
+                grid.addWidget(QLabel(hotkey_label(m) if m.get("hotstring")
+                                      else _("no hotkey")), i, 1)
+            else:
+                hk = KeyCatcher(m["code"], hotkey_label(m), allow_mouse=True)
+                grid.addWidget(hk, i, 1)
+            sw = KeyCatcher(0, _("None"))
+            sw.setToolTip(_("This key turns only this macro on and off, "
+                            "from inside the game."))
+            x = QPushButton("×")
+            x.setFixedWidth(30)
+            x.setToolTip(_("No on/off hotkey"))
+            x.clicked.connect(lambda _c=False, k=sw: k.set_key(0, _("None")))
+            grid.addWidget(sw, i, 2)
+            grid.addWidget(x, i, 3)
+            self.rows.append((m, hk, sw))
+        sus = getattr(imp, "suspend", None)
+        n = len(self.rows) + 1
+        grid.addWidget(QLabel(_("Suspend hotkey:")), n, 0)
+        self.sus = KeyCatcher(sus[0] if sus else 0,
+                              sus[2] if sus else _("None"))
+        self.sus.setToolTip(_("One key that turns all the hotkey macros on "
+                              "and off (Suspend in AutoHotkey)."))
+        sx = QPushButton("×")
+        sx.setFixedWidth(30)
+        sx.setToolTip(_("No Suspend hotkey"))
+        sx.clicked.connect(lambda: self.sus.set_key(0, _("None")))
+        grid.addWidget(self.sus, n, 1)
+        grid.addWidget(sx, n, 2)
+        self._sus_old = (sus[0], tuple(sus[1])) if sus else None
+        box = QWidget()
+        box.setLayout(grid)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(box)
+        scroll.setMaximumHeight(240)
+        hint = QLabel(_("Click a key field and press the key you want. The "
+                        "script's own key (like F1) works the same."))
+        hint.setWordWrap(True)
+        hint.setEnabled(False)
+        col.addWidget(scroll)
+        col.addWidget(hint)
         if len(imp.macros) > room:
             lbl = QLabel(_("Only {n} fit: the list holds {max} macros.",
                            n=room, max=MAX_MACROS))
@@ -21875,6 +22123,22 @@ class ImportDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         col.addWidget(buttons)
+
+    def apply(self):
+        """Leva as teclas escolhidas para os macros e o Suspend importados."""
+        for m, hk, sw in self.rows:
+            if hk is not None and hk.code and hk.code != m["code"]:
+                m["code"] = hk.code
+                m["key"] = "" if is_button(hk.code) else hk.name
+                if is_button(hk.code):
+                    m["mods"] = []
+            if sw.code and not is_button(sw.code):
+                m["switch"] = sw.code
+            m.update(normalize_macro(m))
+        code = self.sus.code if not is_button(self.sus.code) else 0
+        if self._sus_old and code == self._sus_old[0]:
+            return                       # o do script, com os modificadores
+        self.imp.suspend = (code, (), key_label(code)) if code else None
 
 
 def window_names(combo, error, dock=None):
@@ -25376,6 +25640,1093 @@ class SoberPage(QWidget):
         self.timer.stop()
 
 
+# ------------------------------------------------------------- a mira ------
+# Uma mira desenhada por cima de tudo, até de um jogo em tela cheia, que não
+# pega clique nem foco. No Wayland quem decide o que fica em cima é o
+# compositor, e o caminho dele para isso é o layer-shell (zwlr_layer_shell_v1,
+# o mesmo do painel e das notificações do Plasma): uma superfície na camada
+# Overlay fica acima das janelas em tela cheia. O Qt fala layer-shell pela
+# biblioteca do KDE LayerShellQt, que é C++ sem binding Python, então as
+# funções dela são chamadas pelo ctypes com o ponteiro do QWindow (medido num
+# KWin aninhado: a mira aparece sobre uma janela em tela cheia e o clique no
+# meio dela chega à janela de baixo). Com WindowTransparentForInput o Qt
+# manda uma região de entrada vazia: o mouse atravessa a mira.
+#
+# A janela é só do tamanho da mira, não da tela: uma superfície do tamanho da
+# tela, mesmo transparente, faria o compositor compor a tela inteira a cada
+# quadro do jogo.
+CROSS_STYLES = ("cross", "dot", "circle", "cross_dot", "circle_dot", "t",
+                "image")
+CROSS_STYLE_LABELS = (("cross", "Cross"), ("dot", "Dot"),
+                      ("circle", "Circle"), ("cross_dot", "Cross with a dot"),
+                      ("circle_dot", "Circle with a dot"),
+                      ("t", "T (no top arm)"), ("image", "Image"))
+CROSS_MAX = 200                  # px: braço, raio
+CROSS_OFFSET_MAX = 4000          # px: deslocamento a partir do centro
+CROSS_FPS = 30                   # quadros por segundo do modo RGB
+LAYER_LIB = "libLayerShellQtInterface.so.6"
+_LAYER = None
+
+
+def _hex_color(v, default):
+    v = str(v or "").strip()
+    return v.lower() if re.fullmatch(r"#[0-9a-fA-F]{6}", v) else default
+
+
+def normalize_crosshair(c):
+    c = c if isinstance(c, dict) else {}
+    style = c.get("style") if c.get("style") in CROSS_STYLES else "cross"
+    code = _num(c.get("toggle_code", 0), 0, 0, 0x2ff, int)
+    return {
+        "enabled": bool(c.get("enabled", False)),
+        "style": style,
+        "color": _hex_color(c.get("color"), "#00ff00"),
+        "rgb": bool(c.get("rgb", False)),
+        "rgb_s": round(_num(c.get("rgb_s", 4.0), 4.0, 0.5, 60.0), 1),
+        "opacity": _num(c.get("opacity", 100), 100, 10, 100, int),
+        "size": _num(c.get("size", 8), 8, 1, CROSS_MAX, int),
+        "thickness": _num(c.get("thickness", 2), 2, 1, 50, int),
+        "gap": _num(c.get("gap", 3), 3, 0, CROSS_MAX, int),
+        "dot": _num(c.get("dot", 4), 4, 1, 50, int),
+        "radius": _num(c.get("radius", 10), 10, 2, CROSS_MAX, int),
+        "outline": bool(c.get("outline", True)),
+        "outline_px": _num(c.get("outline_px", 1), 1, 1, 10, int),
+        "outline_color": _hex_color(c.get("outline_color"), "#000000"),
+        "image": str(c.get("image") or "")[:4096],
+        "image_scale": _num(c.get("image_scale", 100), 100, 5, 1000, int),
+        "x": _num(c.get("x", 0), 0, -CROSS_OFFSET_MAX, CROSS_OFFSET_MAX, int),
+        "y": _num(c.get("y", 0), 0, -CROSS_OFFSET_MAX, CROSS_OFFSET_MAX, int),
+        "screen": str(c.get("screen") or "")[:100],
+        "only_full": bool(c.get("only_full", False)),
+        "app": " ".join(str(c.get("app") or "").split())[:200],
+        "toggle_code": 0 if is_button(code) else code,
+    }
+
+
+def crosshair_path(c):
+    """A forma da mira (sem imagem) num QPainterPath, em pixels, com o pixel
+    do centro em [0, 1) x [0, 1): braços inteiros caem em pixels inteiros,
+    então a mira sai nítida, sem borrão de meio pixel."""
+    style, t = c["style"], c["thickness"]
+    half = (t - 1) // 2
+    out = QPainterPath()
+
+    def add(path):
+        nonlocal out
+        out = out.united(path)
+
+    def rect(x, y, w, h):
+        p = QPainterPath()
+        p.addRect(QRectF(x, y, w, h))
+        add(p)
+
+    if style in ("cross", "cross_dot", "t"):
+        g, n = c["gap"], c["size"]
+        rect(1 + g, -half, n, t)                  # direita
+        rect(-g - n, -half, n, t)                 # esquerda
+        rect(-half, 1 + g, t, n)                  # baixo
+        if style != "t":
+            rect(-half, -g - n, t, n)             # cima
+        if g == 0:
+            rect(-half, -half, t, t)              # o meio, sem buraco
+    if style in ("circle", "circle_dot"):
+        r = c["radius"]
+        ring = QPainterPath()
+        ring.setFillRule(Qt.OddEvenFill)
+        ring.addEllipse(QPointF(0.5, 0.5), r + t / 2.0, r + t / 2.0)
+        inner = max(0.0, r - t / 2.0)
+        if inner > 0:
+            ring.addEllipse(QPointF(0.5, 0.5), inner, inner)
+        add(ring)
+    if style in ("dot", "cross_dot", "circle_dot"):
+        d = c["dot"]
+        if d <= 3:                                 # pequeno: quadrado nítido
+            o = (d - 1) // 2
+            rect(-o, -o, d, d)
+        else:
+            p = QPainterPath()
+            p.addEllipse(QPointF(0.5, 0.5), d / 2.0, d / 2.0)
+            add(p)
+    return out.simplified()
+
+
+def crosshair_image(c):
+    """A imagem da mira, já na escala, ou None."""
+    if c["style"] != "image" or not c["image"]:
+        return None
+    img = QImage(c["image"])
+    if img.isNull():
+        return None
+    k = c["image_scale"] / 100.0
+    w, h = max(1, round(img.width() * k)), max(1, round(img.height() * k))
+    if (w, h) != (img.width(), img.height()):
+        img = img.scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    return img
+
+
+def crosshair_reach(c, img=None):
+    """Quantos pixels a mira vai do pixel do centro para cada lado."""
+    if c["style"] == "image":
+        if img is None:
+            return 4
+        return (max(img.width(), img.height()) + 1) // 2 + 1
+    r = crosshair_path(c).boundingRect()
+    far = max(abs(r.left()), abs(r.top()), r.right() - 1, r.bottom() - 1, 1)
+    return int(math.ceil(far)) + (c["outline_px"] if c["outline"] else 0) + 1
+
+
+def crosshair_color(c, now=None):
+    if not c["rgb"]:
+        return QColor(c["color"])
+    now = time.monotonic() if now is None else now
+    return QColor.fromHsvF((now / c["rgb_s"]) % 1.0, 1.0, 1.0)
+
+
+def paint_crosshair(p, c, x, y, img=None, now=None):
+    """Desenha a mira com o pixel do centro em (x, y)."""
+    p.save()
+    p.translate(x, y)
+    p.setOpacity(c["opacity"] / 100.0)
+    if c["style"] == "image":
+        if img is not None:
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawImage(QPointF(0.5 - img.width() / 2.0,
+                                0.5 - img.height() / 2.0), img)
+        p.restore()
+        return
+    path = crosshair_path(c)
+    # braços retos caem em pixels inteiros: sem antialias ficam nítidos
+    p.setRenderHint(QPainter.Antialiasing, c["style"] not in ("cross", "t"))
+    if c["outline"]:
+        st = QPainterPathStroker()
+        st.setWidth(2 * c["outline_px"])
+        st.setJoinStyle(Qt.MiterJoin)
+        border = st.createStroke(path).united(path)
+        p.fillPath(border, QColor(c["outline_color"]))
+    p.fillPath(path, crosshair_color(c, now))
+    p.restore()
+
+
+def layer_shell_lib():
+    """A LayerShellQt carregada, ou None. Só serve a do mesmo Qt do PySide6:
+    o PySide6 do pip traz um Qt próprio, e a biblioteca do sistema puxaria um
+    segundo Qt para dentro do processo."""
+    global _LAYER
+    if _LAYER is not None:
+        return _LAYER or None
+    _LAYER = False
+    try:
+        with open("/proc/self/maps") as fh:
+            m = re.search(r"(/\S+)/libQt6Gui\.so\.6", fh.read())
+        qt_dir = os.path.realpath(m.group(1)) if m else ""
+        lib = next((os.path.join(d, LAYER_LIB) for d in
+                    (qt_dir, "/usr/lib", "/usr/lib64",
+                     "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu")
+                    if d and os.path.exists(os.path.join(d, LAYER_LIB))),
+                   None)
+        if not lib or os.path.realpath(os.path.dirname(lib)) != qt_dir:
+            return None
+        _LAYER = ctypes.CDLL(lib)
+    except (OSError, AttributeError):
+        _LAYER = False
+    return _LAYER or None
+
+
+def make_overlay_layer(window, screen=None):
+    """Transforma o QWindow (ainda não criado) numa superfície da camada
+    Overlay, presa no canto de cima à esquerda da tela, sem teclado. Devolve
+    uma função que move a superfície (x, y na tela), ou None sem
+    layer-shell."""
+    lib = layer_shell_lib()
+    if lib is None or QGuiApplication.platformName() != "wayland":
+        return None
+    try:
+        import shiboken6
+        get = lib._ZN12LayerShellQt6Window3getEP7QWindow
+        get.restype = ctypes.c_void_p
+        get.argtypes = [ctypes.c_void_p]
+        lw = get(ctypes.c_void_p(shiboken6.getCppPointer(window)[0]))
+        if not lw:
+            return None
+
+        def call(name, *args):
+            fn = getattr(lib, name)
+            fn.restype = None
+            fn(ctypes.c_void_p(lw), *args)
+
+        call("_ZN12LayerShellQt6Window8setLayerENS0_5LayerE",
+             ctypes.c_int(3))                                  # Overlay
+        call("_ZN12LayerShellQt6Window10setAnchorsE6QFlagsINS0_6AnchorEE",
+             ctypes.c_int(1 | 4))                              # cima, esquerda
+        call("_ZN12LayerShellQt6Window24setKeyboardInteractivityENS0_21"
+             "KeyboardInteractivityE", ctypes.c_int(0))
+        call("_ZN12LayerShellQt6Window16setExclusiveZoneEi", ctypes.c_int(-1))
+        call("_ZN12LayerShellQt6Window17setActivateOnShowEb",
+             ctypes.c_bool(False))
+        if screen is not None:
+            call("_ZN12LayerShellQt6Window9setScreenEP7QScreen",
+                 ctypes.c_void_p(shiboken6.getCppPointer(screen)[0]))
+    except (AttributeError, OSError, TypeError, ValueError):
+        return None
+
+    def move(x, y):
+        m = (ctypes.c_int * 4)(int(x), int(y), 0, 0)
+        call("_ZN12LayerShellQt6Window10setMarginsERK8QMargins",
+             ctypes.byref(m))
+    return move
+
+
+class CrosshairOverlay(QRasterWindow):
+    """A janela da mira. configure() acerta forma, tela e lugar; criada de
+    novo quando a tela muda (a tela de uma superfície layer-shell é
+    escolhida uma vez, antes de ela existir)."""
+
+    def __init__(self, cfg, screen=None):
+        super().__init__()
+        fmt = QSurfaceFormat()
+        fmt.setAlphaBufferSize(8)
+        self.setFormat(fmt)
+        self.setFlags(Qt.FramelessWindowHint | Qt.WindowTransparentForInput
+                      | Qt.WindowDoesNotAcceptFocus | Qt.WindowStaysOnTopHint
+                      | Qt.Tool | Qt.X11BypassWindowManagerHint)
+        self.setTitle("WayClick crosshair")
+        if screen is not None:
+            self.setScreen(screen)
+        self.scr = screen
+        self.layer = make_overlay_layer(self, screen)
+        self.cfg = normalize_crosshair(cfg)
+        self.img = None
+        self.reach = 4
+        self.timer = QTimer(self)
+        self.timer.setInterval(int(1000 / CROSS_FPS))
+        self.timer.timeout.connect(self.update)
+        self.configure(cfg)
+
+    def configure(self, cfg):
+        self.cfg = c = normalize_crosshair(cfg)
+        self.img = crosshair_image(c)
+        self.reach = crosshair_reach(c, self.img)
+        side = 2 * self.reach + 1
+        self.resize(side, side)
+        scr = self.scr or QGuiApplication.primaryScreen()
+        g = scr.geometry() if scr is not None else QRect(0, 0, 1920, 1080)
+        # o pixel do meio da tela: em 1920 de largura, o 960
+        x = g.width() // 2 + c["x"] - self.reach
+        y = g.height() // 2 + c["y"] - self.reach
+        if self.layer is not None:
+            self.layer(x, y)
+        else:
+            self.setPosition(g.x() + x, g.y() + y)
+        if c["rgb"] and self.isVisible():
+            self.timer.start()
+        else:
+            self.timer.stop()
+        self.update()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.cfg["rgb"]:
+            self.timer.start()
+
+    def hideEvent(self, event):
+        self.timer.stop()
+        super().hideEvent(event)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setCompositionMode(QPainter.CompositionMode_Source)
+        p.fillRect(QRect(0, 0, self.width(), self.height()), Qt.transparent)
+        p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        paint_crosshair(p, self.cfg, self.reach, self.reach, self.img)
+        p.end()
+
+
+class CrosshairPreview(QWidget):
+    """A mira no meio de um quadro escuro, como vai ficar no jogo."""
+
+    def __init__(self):
+        super().__init__()
+        self.cfg = normalize_crosshair({})
+        self.img = None
+        self.setMinimumSize(160, 120)
+        self.timer = QTimer(self)
+        self.timer.setInterval(int(1000 / CROSS_FPS))
+        self.timer.timeout.connect(self.update)
+
+    def configure(self, cfg):
+        self.cfg = normalize_crosshair(cfg)
+        self.img = crosshair_image(self.cfg)
+        if self.cfg["rgb"] and self.isVisible():
+            self.timer.start()
+        elif not self.cfg["rgb"]:
+            self.timer.stop()
+        self.update()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.cfg["rgb"]:
+            self.timer.start()
+
+    def hideEvent(self, event):
+        self.timer.stop()
+        super().hideEvent(event)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        r = self.rect()
+        grad = QLinearGradient(0, 0, r.width(), r.height())
+        grad.setColorAt(0.0, QColor("#4a6b3a"))
+        grad.setColorAt(0.5, QColor("#8a8f96"))
+        grad.setColorAt(1.0, QColor("#2b3a4f"))
+        p.fillRect(r, grad)
+        p.setPen(QColor(255, 255, 255, 60))
+        p.drawRect(r.adjusted(0, 0, -1, -1))
+        paint_crosshair(p, self.cfg, r.width() // 2, r.height() // 2,
+                        self.img)
+        p.end()
+
+
+def screen_names():
+    return [s.name() for s in QGuiApplication.screens()]
+
+
+def screen_by_name(name):
+    for s in QGuiApplication.screens():
+        if s.name() == name:
+            return s
+    return QGuiApplication.primaryScreen()
+
+
+class _Tr:
+    """Textos de uma página, para trocar de idioma sem montar de novo."""
+
+    def __init__(self):
+        self.items = []
+
+    def __call__(self, widget, src, how="setText"):
+        self.items.append((widget, src, how))
+        getattr(widget, how)(_(src))
+        return widget
+
+    def again(self):
+        for widget, src, how in self.items:
+            getattr(widget, how)(_(src))
+
+
+def _color_button(color, pick):
+    b = QPushButton()
+    b.setFixedWidth(64)
+
+    def paint(c):
+        b.setStyleSheet(f"background:{c};border:1px solid #888;"
+                        "min-height:20px;")
+        b.setProperty("color", c)
+    paint(color)
+
+    def ask():
+        from PySide6.QtWidgets import QColorDialog
+        got = QColorDialog.getColor(QColor(b.property("color")), b)
+        if got.isValid():
+            paint(got.name())
+            pick()
+    b.clicked.connect(ask)
+    b.paint = paint
+    return b
+
+
+def _spin(lo, hi, value, suffix=" px", step=1, decimals=0):
+    w = QDoubleSpinBox() if decimals else QSpinBox()
+    if decimals:
+        w.setDecimals(decimals)
+    w.setRange(lo, hi)
+    w.setSingleStep(step)
+    w.setValue(value)
+    if suffix:
+        w.setSuffix(suffix)
+    return w
+
+
+class AppRule(QObject):
+    """Vale agora? A janela ativa é o app pedido (vazio: qualquer um) e,
+    com `full`, ela cobre a tela. Escuta o vigia de janela ativa do KWin;
+    fora do KDE (sem vigia), vale sempre e `known` fica False."""
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.app, self.full, self.need = "", False, False
+        self.kw = None
+        self.known = True
+
+    def set(self, need, app="", full=False):
+        self.need, self.app, self.full = bool(need), app, bool(full)
+        if self.need and self.kw is None:
+            kw = KWIN()
+            if kw.ok and kw.track():
+                self.kw = kw
+                kw.active_changed.connect(self.changed)
+            else:
+                self.known = False
+        self.changed.emit()
+
+    def ok(self):
+        if not self.need:
+            return True
+        info = self.kw.active_info if self.kw is not None else None
+        if info is None:
+            return self.kw is None          # sem saber: vale (avisado)
+        if self.full and not info.get("full"):
+            return False
+        return not self.app or window_matches(info, {"match": self.app})
+
+
+def _app_combo(text):
+    combo = QComboBox()
+    combo.setEditable(True)
+    combo.setInsertPolicy(QComboBox.NoInsert)
+    combo.setMinimumContentsLength(14)
+    combo.lineEdit().setMaxLength(200)
+    combo.setEditText(text)
+    return combo
+
+
+class CrosshairPage(QWidget):
+    """A página Mira: a forma, as cores, o lugar e quando aparece."""
+    changed = Signal()
+    beep = Signal(str)
+
+    def __init__(self, cfg):
+        super().__init__()
+        c = normalize_crosshair(cfg)
+        self.tr_ = tr = _Tr()
+        self.overlay = None
+        self.watch = None
+        self.rule = AppRule()
+        self.rule.changed.connect(self._show)
+        self.enabled = tr(QCheckBox(), "Show the crosshair")
+        self.enabled.setChecked(c["enabled"])
+        self.style = QComboBox()
+        for key, label in CROSS_STYLE_LABELS:
+            self.style.addItem(_(label), key)
+        self.style.setCurrentIndex(max(0, self.style.findData(c["style"])))
+        self.color = _color_button(c["color"], self._edited)
+        self.rgb = tr(QCheckBox(), "RGB (cycle the colors)")
+        self.rgb.setChecked(c["rgb"])
+        self.rgb_s = _spin(0.5, 60.0, c["rgb_s"], " s", 0.5, 1)
+        tr(self.rgb_s, "Time of one full turn of the colors", "setToolTip")
+        self.opacity = _spin(10, 100, c["opacity"], " %")
+        self.size = _spin(1, CROSS_MAX, c["size"])
+        self.thick = _spin(1, 50, c["thickness"])
+        self.gap = _spin(0, CROSS_MAX, c["gap"])
+        self.dot = _spin(1, 50, c["dot"])
+        self.radius = _spin(2, CROSS_MAX, c["radius"])
+        self.outline = tr(QCheckBox(), "Border")
+        self.outline.setChecked(c["outline"])
+        self.outline_px = _spin(1, 10, c["outline_px"])
+        self.outline_color = _color_button(c["outline_color"], self._edited)
+        self.image = QLineEdit(c["image"])
+        self.image.setReadOnly(True)
+        self.image_btn = tr(QPushButton(), "Choose…")
+        self.image_btn.clicked.connect(self._pick_image)
+        self.image_scale = _spin(5, 1000, c["image_scale"], " %")
+        self.off_x = _spin(-CROSS_OFFSET_MAX, CROSS_OFFSET_MAX, c["x"])
+        self.off_y = _spin(-CROSS_OFFSET_MAX, CROSS_OFFSET_MAX, c["y"])
+        self.center = tr(QPushButton(), "Center")
+        self.center.clicked.connect(lambda: (self.off_x.setValue(0),
+                                             self.off_y.setValue(0)))
+        self.screen = QComboBox()
+        self._fill_screens(c["screen"])
+        self.only_full = tr(QCheckBox(),
+                            "Only while this app is in full screen:")
+        self.only_full.setChecked(c["only_full"])
+        self.app = _app_combo(c["app"])
+        tr(self.app.lineEdit(), "any app", "setPlaceholderText")
+        self.app_btn = tr(QPushButton(), "Open windows…")
+        self.err = QLabel("")
+        self.err.setStyleSheet("color:#c86000;font-size:11px;")
+        self.err.setWordWrap(True)
+        self.app_btn.clicked.connect(
+            lambda: window_names(self.app, self.err))
+        self.toggle = KeyCatcher(c["toggle_code"],
+                                 key_label(c["toggle_code"])
+                                 if c["toggle_code"] else _("None"))
+        tr(self.toggle, "This key shows and hides the crosshair, from inside "
+                        "the game, and the game never receives it.",
+           "setToolTip")
+        self.toggle.changed.connect(self._toggle_picked)
+        self.toggle_x = QPushButton("×")
+        self.toggle_x.setFixedWidth(30)
+        self.toggle_x.clicked.connect(
+            lambda: self.toggle.set_key(0, _("None")))
+        self.preview = CrosshairPreview()
+
+        form = QFormLayout()
+        self.lbl = {}
+
+        def row(key, src, *ws):
+            lbl = tr(QLabel(), src)
+            self.lbl[key] = lbl
+            w = ws[0] if len(ws) == 1 else _hrow(*ws, stretch=True)
+            form.addRow(lbl, w)
+            self.lbl[key + "_w"] = w
+        row("style", "Shape:", self.style)
+        row("color", "Color:", self.color, self.rgb, self.rgb_s)
+        row("opacity", "Opacity:", self.opacity)
+        row("size", "Arm length:", self.size)
+        row("thick", "Thickness:", self.thick)
+        row("gap", "Gap in the middle:", self.gap)
+        row("dot", "Dot size:", self.dot)
+        row("radius", "Circle radius:", self.radius)
+        row("outline", "Border:", self.outline, self.outline_px,
+            self.outline_color)
+        row("image", "Image:", self.image, self.image_btn)
+        row("scale", "Image size:", self.image_scale)
+        row("offset", "Offset X / Y:", self.off_x, self.off_y, self.center)
+        row("screen", "Screen:", self.screen)
+        form.addRow(self.only_full)
+        form.addRow("", _hrow(self.app, self.app_btn, stretch=False))
+        row("toggle", "Show/hide hotkey:", self.toggle, self.toggle_x)
+
+        col = QVBoxLayout(self)
+        top = QHBoxLayout()
+        top.addWidget(self.enabled)
+        top.addStretch()
+        col.addLayout(top)
+        body = QHBoxLayout()
+        fields = QWidget()
+        fields.setLayout(form)
+        body.addWidget(fields, 1)
+        side = QVBoxLayout()
+        side.addWidget(self.preview)
+        side.addStretch()
+        body.addLayout(side)
+        col.addLayout(body)
+        col.addWidget(self.err)
+        self.hint = tr(QLabel(), CROSSHAIR_HINT)
+        self.hint.setWordWrap(True)
+        self.hint.setEnabled(False)
+        col.addWidget(self.hint)
+        col.addStretch()
+
+        for w in (self.style,):
+            w.currentIndexChanged.connect(self._edited)
+        self.screen.currentIndexChanged.connect(self._screen_changed)
+        for w in (self.rgb, self.outline, self.only_full, self.enabled):
+            w.toggled.connect(self._edited)
+        for w in (self.rgb_s, self.opacity, self.size, self.thick, self.gap,
+                  self.dot, self.radius, self.outline_px, self.image_scale,
+                  self.off_x, self.off_y):
+            w.valueChanged.connect(self._edited)
+        self.app.editTextChanged.connect(self._edited)
+        self._sync()
+
+    # ------------------------------------------------------------ estado --
+    def state(self):
+        return normalize_crosshair({
+            "enabled": self.enabled.isChecked(),
+            "style": self.style.currentData(),
+            "color": self.color.property("color"),
+            "rgb": self.rgb.isChecked(), "rgb_s": self.rgb_s.value(),
+            "opacity": self.opacity.value(), "size": self.size.value(),
+            "thickness": self.thick.value(), "gap": self.gap.value(),
+            "dot": self.dot.value(), "radius": self.radius.value(),
+            "outline": self.outline.isChecked(),
+            "outline_px": self.outline_px.value(),
+            "outline_color": self.outline_color.property("color"),
+            "image": self.image.text(),
+            "image_scale": self.image_scale.value(),
+            "x": self.off_x.value(), "y": self.off_y.value(),
+            "screen": self.screen.currentData() or "",
+            "only_full": self.only_full.isChecked(),
+            "app": self.app.currentText(),
+            "toggle_code": self.toggle.code})
+
+    def _fill_screens(self, want):
+        self.screen.blockSignals(True)
+        self.screen.clear()
+        self.screen.addItem(_("Main screen"), "")
+        for name in screen_names():
+            self.screen.addItem(name, name)
+        i = self.screen.findData(want)
+        self.screen.setCurrentIndex(max(0, i))
+        self.screen.blockSignals(False)
+
+    def _sync(self):
+        """Mostra só os campos da forma escolhida."""
+        st = self.style.currentData()
+        use = {"color": st != "image", "opacity": True,
+               "size": st in ("cross", "cross_dot", "t"),
+               "thick": st not in ("dot", "image"),
+               "gap": st in ("cross", "cross_dot", "t"),
+               "dot": st in ("dot", "cross_dot", "circle_dot"),
+               "radius": st in ("circle", "circle_dot"),
+               "outline": st != "image",
+               "image": st == "image", "scale": st == "image"}
+        for key, on in use.items():
+            self.lbl[key].setVisible(on)
+            self.lbl[key + "_w"].setVisible(on)
+        self.rgb_s.setEnabled(self.rgb.isChecked())
+        self.color.setEnabled(not self.rgb.isChecked())
+        self.outline_px.setEnabled(self.outline.isChecked())
+        self.outline_color.setEnabled(self.outline.isChecked())
+        self.app.setEnabled(self.only_full.isChecked())
+        self.app_btn.setEnabled(self.only_full.isChecked())
+        self.toggle_x.setEnabled(bool(self.toggle.code))
+
+    def _edited(self, *_a):
+        self._sync()
+        c = self.state()
+        self.preview.configure(c)
+        if self.overlay is not None:
+            self.overlay.configure(c)
+        self.rule.set(c["enabled"] and c["only_full"], c["app"], True)
+        self._show()
+        self.changed.emit()
+
+    def _screen_changed(self, _i=0):
+        self._drop_overlay()
+        self._edited()
+
+    def _pick_image(self):
+        path, _f = QFileDialog.getOpenFileName(
+            self, _("Crosshair image"), os.path.dirname(self.image.text())
+            or os.path.expanduser("~"),
+            _("Images") + " (*.png *.jpg *.jpeg *.bmp *.webp *.gif *.svg)")
+        if path:
+            self.image.setText(path)
+            self.style.setCurrentIndex(self.style.findData("image"))
+            self._edited()
+
+    def _toggle_picked(self):
+        if is_button(self.toggle.code):
+            self.toggle.code, self.toggle.name = 0, _("None")
+            self.toggle._refresh()
+        if self.watch is not None:
+            self._watch()
+        self._edited()
+
+    # ----------------------------------------------------------- na tela --
+    def start(self, hub):
+        """Liga o atalho e mostra a mira, depois de o app subir."""
+        self.hub = hub
+        self._watch()
+        self._edited()
+
+    def _watch(self):
+        code = self.toggle.code
+        if self.watch is None:
+            self.watch = SuspendWatcher(code, hub=self.hub)
+            self.watch.pressed.connect(self._toggle_pressed)
+        self.watch.set_key(code)
+        if code and not self.watch._on:
+            self.watch.start()
+        elif not code and self.watch._on:
+            self.watch.stop()
+
+    def _toggle_pressed(self):
+        on = not self.enabled.isChecked()
+        self.enabled.setChecked(on)
+        self.beep.emit("mon" if on else "moff")
+
+    def _drop_overlay(self):
+        if self.overlay is not None:
+            self.overlay.hide()
+            self.overlay.destroy()
+            self.overlay.deleteLater()
+            self.overlay = None
+
+    def _show(self):
+        c = self.state()
+        want = c["enabled"] and self.rule.ok()
+        if not want:
+            if self.overlay is not None:
+                self.overlay.hide()
+        else:
+            if self.overlay is None:
+                scr = screen_by_name(c["screen"]) if c["screen"] else None
+                self.overlay = CrosshairOverlay(c, scr)
+            if not self.overlay.isVisible():
+                self.overlay.show()
+                self.overlay.configure(c)
+        warn = []
+        if c["enabled"] and QGuiApplication.platformName() == "wayland" \
+                and layer_shell_lib() is None:
+            warn.append(_("Above full screen games the crosshair needs "
+                          "layer-shell-qt (the KDE library the Plasma panel "
+                          "uses) from the same Qt as PySide6. Without it, it "
+                          "is a normal window that a full screen game "
+                          "covers."))
+        if c["enabled"] and c["only_full"] and not self.rule.known:
+            warn.append(_("The active window is not known (that needs KDE "
+                          "Plasma), so the crosshair shows all the time."))
+        if c["style"] == "image" and c["image"] and \
+                crosshair_image(c) is None:
+            warn.append(_("Could not open the image."))
+        self.err.setText("\n".join(warn))
+        self.err.setVisible(bool(warn))
+
+    def visible_now(self):
+        return self.overlay is not None and self.overlay.isVisible()
+
+    def retranslate(self):
+        self.tr_.again()
+        for i, (key, label) in enumerate(CROSS_STYLE_LABELS):
+            self.style.setItemText(i, _(label))
+        self.screen.setItemText(0, _("Main screen"))
+        if not self.toggle.code:
+            self.toggle.name = _("None")
+            self.toggle._refresh()
+        self._show()
+
+    def shutdown(self):
+        if self.watch is not None:
+            self.watch.stop()
+        self._drop_overlay()
+
+
+CROSSHAIR_HINT = (
+    "The crosshair stays above every window, even games in full screen, and "
+    "clicks go through it. Some games already draw their own; it is only a "
+    "picture, the game does not know about it.")
+
+
+# -------------------------------------------------------- o recoil ---------
+# Segurando o botão esquerdo, puxa o mouse para baixo aos poucos, para
+# compensar o coice da arma. Só lê os mouses (sem capturar: o movimento e os
+# cliques de verdade seguem direto para o jogo) e soma movimento por um mouse
+# virtual dele, que o compositor junta com o de verdade. A conta é em
+# unidades do mouse: um jogo que lê o mouse cru (quase todo jogo de tiro)
+# recebe exatamente isso; o cursor da área de trabalho passa pela aceleração
+# do KDE.
+def normalize_recoil(c):
+    c = c if isinstance(c, dict) else {}
+    code = _num(c.get("toggle_code", 0), 0, 0, 0x2ff, int)
+    return {
+        "enabled": bool(c.get("enabled", False)),
+        "down": round(_num(c.get("down", 2.0), 2.0, 0.0, 100.0), 2),
+        "side": round(_num(c.get("side", 0.0), 0.0, -100.0, 100.0), 2),
+        "every_ms": _num(c.get("every_ms", 10), 10, 1, 200, int),
+        "delay_ms": _num(c.get("delay_ms", 0), 0, 0, 5000, int),
+        "for_ms": _num(c.get("for_ms", 0), 0, 0, 60000, int),
+        "aim": bool(c.get("aim", False)),
+        "app": " ".join(str(c.get("app") or "").split())[:200],
+        "only_app": bool(c.get("only_app", False)),
+        "toggle_code": 0 if is_button(code) else code,
+    }
+
+
+class RecoilControl:
+    """Inscrito do InputHub que só olha os botões dos mouses físicos, e a
+    thread que puxa. on_key roda na thread do hub e só anota; quem escreve
+    no mouse virtual é a thread daqui, então o hub nunca espera."""
+
+    def __init__(self, hub, make_mouse=None):
+        self.hub = hub
+        self.make_mouse = make_mouse or VirtualMouse
+        self.cfg = normalize_recoil({})
+        self.out = None
+        self.allowed = True             # a janela ativa (a UI acerta)
+        self._on = False
+        self._left = threading.Event()
+        self._left_at = 0.0
+        self._aim = False
+        self._run = False
+        self._thread = None
+        self.pulled = [0, 0]            # total já puxado (x, y), para testes
+
+    @property
+    def mice(self):
+        return "all" if self._on else None
+
+    def configure(self, cfg):
+        self.cfg = normalize_recoil(cfg)
+
+    def start(self):
+        if self._on:
+            return True
+        if self.out is None:
+            try:
+                self.out = self.make_mouse()
+            except OSError:
+                return False
+        self._on = True
+        self._run = True
+        self.hub.add(self)
+        self._thread = threading.Thread(target=self._loop, daemon=True,
+                                        name="wayclick-recoil")
+        self._thread.start()
+        return True
+
+    def stop(self):
+        if not self._on:
+            return
+        self._on = False
+        self._run = False
+        self._left.set()                # acorda a thread para sair
+        self.hub.remove(self)
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+            self._thread = None
+        self._left.clear()
+
+    def close(self):
+        self.stop()
+        if self.out is not None:
+            self.out.close()
+            self.out = None
+
+    def on_key(self, d, code, value):
+        if not self._on or not d.anym:
+            return False
+        if code == BTN["Left"]:
+            if value == 1:
+                self._left_at = time.monotonic()
+                self._left.set()
+            elif value == 0:
+                self._left.clear()
+        elif code == BTN["Right"]:
+            self._aim = value != 0
+        return False
+
+    def _move(self, dx, dy):
+        buf = b""
+        if dx:
+            buf += _ev(EV_REL, 0, dx)
+        if dy:
+            buf += _ev(EV_REL, 1, dy)
+        try:
+            os.write(self.out.fd, buf + SYN)
+        except OSError:
+            return
+        self.pulled[0] += dx
+        self.pulled[1] += dy
+
+    def _loop(self):
+        while self._run:
+            if not self._left.wait(0.5) or not self._run:
+                continue
+            ax = ay = 0.0
+            start = self._left_at
+            while self._run and self._left.is_set():
+                c = self.cfg
+                step = c["every_ms"] / 1000.0
+                held = (time.monotonic() - start) * 1000.0
+                go = (self.allowed and not CAPTURE.is_set()
+                      and (self._aim or not c["aim"])
+                      and held >= c["delay_ms"]
+                      and (not c["for_ms"] or held < c["delay_ms"]
+                           + c["for_ms"]))
+                if go:
+                    ax += c["side"]
+                    ay += c["down"]
+                    dx, dy = int(ax), int(ay)        # o resto fica para a
+                    ax -= dx                         # próxima: 0,5 por passo
+                    ay -= dy                         # vira 1 a cada dois
+                    if dx or dy:
+                        self._move(dx, dy)
+                time.sleep(step)
+
+
+class RecoilPage(QWidget):
+    """A página Recoil."""
+    changed = Signal()
+    beep = Signal(str)
+
+    def __init__(self, cfg):
+        super().__init__()
+        c = normalize_recoil(cfg)
+        self.tr_ = tr = _Tr()
+        self.ctl = None
+        self.watch = None
+        self.rule = AppRule()
+        self.rule.changed.connect(self._allowed)
+        self.enabled = tr(QCheckBox(), "Pull the mouse down while shooting")
+        self.enabled.setChecked(c["enabled"])
+        self.down = _spin(0.0, 100.0, c["down"], " px", 0.1, 2)
+        self.side = _spin(-100.0, 100.0, c["side"], " px", 0.1, 2)
+        self.every = _spin(1, 200, c["every_ms"], " ms")
+        self.delay = _spin(0, 5000, c["delay_ms"], " ms", 10)
+        self.for_ms = _spin(0, 60000, c["for_ms"], " ms", 50)
+        self.for_ms.setSpecialValueText(_("never"))
+        self.rate = QLabel("")
+        self.rate.setEnabled(False)
+        self.aim = tr(QCheckBox(), "Only while aiming (right button held too)")
+        self.aim.setChecked(c["aim"])
+        self.only_app = tr(QCheckBox(), "Only while this app is active:")
+        self.only_app.setChecked(c["only_app"])
+        self.app = _app_combo(c["app"])
+        tr(self.app.lineEdit(), "like cs2 or Sober", "setPlaceholderText")
+        self.app_btn = tr(QPushButton(), "Open windows…")
+        self.err = QLabel("")
+        self.err.setStyleSheet("color:#c86000;font-size:11px;")
+        self.err.setWordWrap(True)
+        self.app_btn.clicked.connect(lambda: window_names(self.app, self.err))
+        self.toggle = KeyCatcher(c["toggle_code"],
+                                 key_label(c["toggle_code"])
+                                 if c["toggle_code"] else _("None"))
+        tr(self.toggle, "This key turns the recoil control on and off, from "
+                        "inside the game, and the game never receives it.",
+           "setToolTip")
+        self.toggle.changed.connect(self._toggle_picked)
+        self.toggle_x = QPushButton("×")
+        self.toggle_x.setFixedWidth(30)
+        self.toggle_x.clicked.connect(
+            lambda: self.toggle.set_key(0, _("None")))
+        self.state_lbl = QLabel("")
+
+        form = QFormLayout()
+        form.addRow(tr(QLabel(), "Pull down:"), self.down)
+        form.addRow(tr(QLabel(), "Pull sideways:"), self.side)
+        form.addRow(tr(QLabel(), "Every:"), self.every)
+        form.addRow("", self.rate)
+        form.addRow(tr(QLabel(), "Start after:"), self.delay)
+        form.addRow(tr(QLabel(), "Stop pulling after:"), self.for_ms)
+        form.addRow("", self.aim)
+        form.addRow(self.only_app)
+        form.addRow("", _hrow(self.app, self.app_btn, stretch=False))
+        form.addRow(tr(QLabel(), "On/off hotkey:"),
+                    _hrow(self.toggle, self.toggle_x))
+        tr(self.side, "Negative pulls left, positive pulls right.",
+           "setToolTip")
+        tr(self.delay, "How long the button is held before the pull starts, "
+                       "for the first shots that barely kick.", "setToolTip")
+        tr(self.for_ms, "Stops pulling after this long held, for weapons "
+                        "whose recoil stops climbing.", "setToolTip")
+        tr(self.down, "How far the mouse moves down at each step. Fractions "
+                      "add up: 0.5 every 10 ms is 1 every 20 ms.",
+           "setToolTip")
+
+        col = QVBoxLayout(self)
+        col.addWidget(self.enabled)
+        fields = QWidget()
+        fields.setLayout(form)
+        col.addWidget(fields)
+        col.addWidget(self.state_lbl)
+        col.addWidget(self.err)
+        self.hint = tr(QLabel(), RECOIL_HINT)
+        self.hint.setWordWrap(True)
+        self.hint.setEnabled(False)
+        col.addWidget(self.hint)
+        col.addStretch()
+        for w in (self.down, self.side, self.every, self.delay, self.for_ms):
+            w.valueChanged.connect(self._edited)
+        for w in (self.aim, self.only_app, self.enabled):
+            w.toggled.connect(self._edited)
+        self.app.editTextChanged.connect(self._edited)
+        self._sync()
+
+    def state(self):
+        return normalize_recoil({
+            "enabled": self.enabled.isChecked(),
+            "down": self.down.value(), "side": self.side.value(),
+            "every_ms": self.every.value(), "delay_ms": self.delay.value(),
+            "for_ms": self.for_ms.value(), "aim": self.aim.isChecked(),
+            "only_app": self.only_app.isChecked(),
+            "app": self.app.currentText(), "toggle_code": self.toggle.code})
+
+    def _sync(self):
+        c = self.state()
+        per_s = c["down"] * 1000.0 / c["every_ms"]
+        self.rate.setText(_("= {n} px down per second held",
+                            n=f"{per_s:.0f}" if per_s >= 10
+                            else f"{per_s:.1f}"))
+        self.app.setEnabled(c["only_app"])
+        self.app_btn.setEnabled(c["only_app"])
+        self.toggle_x.setEnabled(bool(c["toggle_code"]))
+
+    def _edited(self, *_a):
+        self._sync()
+        c = self.state()
+        self.rule.set(c["enabled"] and c["only_app"], c["app"])
+        if self.ctl is not None:
+            self.ctl.configure(c)
+            if c["enabled"] and not self.ctl._on:
+                if not self.ctl.start():
+                    self.err.setText(_("Could not create the virtual mouse "
+                                       "(/dev/uinput)."))
+            elif not c["enabled"] and self.ctl._on:
+                self.ctl.stop()
+        self._allowed()
+        self.changed.emit()
+
+    def _allowed(self):
+        c = self.state()
+        ok = self.rule.ok()
+        if self.ctl is not None:
+            self.ctl.allowed = ok
+        warn = ""
+        if c["enabled"] and c["only_app"] and not self.rule.known:
+            warn = _("The active window is not known (that needs KDE "
+                     "Plasma), so it pulls in every window.")
+        elif self.ctl is not None and c["enabled"] and not \
+                self.ctl.hub.mice_for("all") and self.ctl._on:
+            warn = _("No mouse found in /dev/input.")
+        if warn:
+            self.err.setText(warn)
+        elif "uinput" not in self.err.text():
+            self.err.setText("")
+        self.err.setVisible(bool(self.err.text()))
+        if not c["enabled"]:
+            self.state_lbl.setText("")
+        else:
+            self.state_lbl.setText(
+                "● " + _("On: hold the left button to pull.")
+                if ok else _("Waiting for {app} to be active.",
+                             app=c["app"]))
+
+    def _toggle_picked(self):
+        if is_button(self.toggle.code):
+            self.toggle.code, self.toggle.name = 0, _("None")
+            self.toggle._refresh()
+        if self.watch is not None:
+            self._watch()
+        self._edited()
+
+    def start(self, hub):
+        self.hub = hub
+        self.ctl = RecoilControl(hub)
+        self._watch()
+        self._edited()
+
+    def _watch(self):
+        code = self.toggle.code
+        if self.watch is None:
+            self.watch = SuspendWatcher(code, hub=self.hub)
+            self.watch.pressed.connect(self._toggle_pressed)
+        self.watch.set_key(code)
+        if code and not self.watch._on:
+            self.watch.start()
+        elif not code and self.watch._on:
+            self.watch.stop()
+
+    def _toggle_pressed(self):
+        on = not self.enabled.isChecked()
+        self.enabled.setChecked(on)
+        self.beep.emit("mon" if on else "moff")
+
+    def retranslate(self):
+        self.tr_.again()
+        self.for_ms.setSpecialValueText(_("never"))
+        if not self.toggle.code:
+            self.toggle.name = _("None")
+            self.toggle._refresh()
+        self._sync()
+        self._allowed()
+
+    def shutdown(self):
+        if self.watch is not None:
+            self.watch.stop()
+        if self.ctl is not None:
+            self.ctl.close()
+
+
+RECOIL_HINT = (
+    "Only while the left button is held; the rest of the mouse is not "
+    "touched. Start low and raise it until the aim stays still. Games with "
+    "anti-cheat may treat this as a macro: use it at your own risk in online "
+    "matches.")
+
+
 MODES = {"No trigger (hotkey toggles)": "toggle",
          "Runs while the trigger is held": "hold"}
 CFG = os.path.join(XDG_CONFIG, "wayclick.json")
@@ -25785,6 +27136,18 @@ class App(QWidget):
         self.sober_page.changed.connect(self._sober_changed)
         self.sober_page.state_changed.connect(self._sync_tabs)
 
+        # --- mira e recoil ---
+        self.cross_page = CrosshairPage(cfg.get("crosshair"))
+        self.recoil_page = RecoilPage(cfg.get("recoil"))
+        for pg in (self.cross_page, self.recoil_page):
+            pg.changed.connect(self._save_timer.start)
+            pg.changed.connect(self._sync_tabs)
+            pg.beep.connect(self._macro_beep)
+        self.cross_scroll = QScrollArea()
+        self.cross_scroll.setWidgetResizable(True)
+        self.cross_scroll.setFrameShape(QFrame.NoFrame)
+        self.cross_scroll.setWidget(self.cross_page)
+
         # Páginas numa lista à esquerda, em grupos, em vez de tudo empilhado
         # (passava de 900 px de altura) e em vez das abas (com oito páginas
         # elas não cabiam mais numa janela pequena).
@@ -25822,9 +27185,13 @@ class App(QWidget):
         self.tabs.addTab(self.sober_page, "",
                          nav_icon(["system-users", "user-group-properties",
                                    "im-user"], "S"), games)
+        self.tabs.addTab(self.cross_scroll, "",
+                         nav_icon(["crosshairs", "zoom-select"], "+"), games)
+        self.tabs.addTab(self.recoil_page, "",
+                         nav_icon(["go-down", "arrow-down"], "R"), games)
         self._tab_names = ["Click", "Keyboard", "Hotkeys", "Window",
                            "Trigger", "Dock", "Tower Defense",
-                           "Sober accounts"]
+                           "Sober accounts", "Crosshair", "Recoil"]
         self._sync_tabs()
         self.tower.running_changed.connect(self._sync_tabs)
         self.tabs.currentChanged.connect(self._tab_changed)
@@ -25890,9 +27257,15 @@ class App(QWidget):
                                         self.suspend_mods,
                                         hub=self.watcher.hub)
         self.suspend_w.pressed.connect(self._suspend_pressed)
-        self.engine.exempt = self.suspend_w.matches
+        # a tecla de ligar e desligar de cada macro: um SuspendWatcher por
+        # tecla, ligado mesmo com o macro desligado (é ela que liga)
+        self._switch_ws = {}
+        self._switch_codes = frozenset()
+        self.engine.exempt = self._exempt
         if self.suspend_key.code:
             self.suspend_w.start()
+        self.cross_page.start(self.watcher.hub)
+        self.recoil_page.start(self.watcher.hub)
         self.tower.set_claims(lambda code: self.engine.claims(code)
                               or code == self.hk.code)
         self.engine.changed.connect(self._macros_ran)
@@ -26093,7 +27466,11 @@ class App(QWidget):
               self.target_box.isChecked(), self.mode_key() != "toggle",
               getattr(self, "dock", None) is not None and self.dock.alive(),
               hasattr(self, "tower") and self.tower.running(),
-              hasattr(self, "sober_page") and bool(self.sober_page.open_ids)]
+              hasattr(self, "sober_page") and bool(self.sober_page.open_ids),
+              hasattr(self, "cross_page")
+              and self.cross_page.enabled.isChecked(),
+              hasattr(self, "recoil_page")
+              and self.recoil_page.enabled.isChecked()]
         for i, name in enumerate(self._tab_names):
             mark = "● " if on[i] else ""
             self.tabs.setTabText(i, mark + _(name))
@@ -26404,6 +27781,8 @@ class App(QWidget):
             lbl.setText(_(src))
         self.tabs.retranslate()
         self.sober_page.retranslate()
+        self.cross_page.retranslate()
+        self.recoil_page.retranslate()
         self._fill_dock_accounts()
         self._sync_tabs()
         self._show_dock()
@@ -27597,6 +28976,8 @@ class App(QWidget):
             more = suspend_clash_text(self.macros, self.suspend_key.code,
                                       self.suspend_mods, self.hk.code)
             text = "\n".join(t for t in (text, more) if t)
+        text = "\n".join(t for t in (text, switch_clash_text(self.macros))
+                         if t)
         self.macro_clash.setText(text)
         self.macro_clash.setVisible(bool(text))
 
@@ -27648,6 +29029,43 @@ class App(QWidget):
         self._show_clash()
         if hasattr(self, "_save_timer"):
             self._save_timer.start()
+
+    def _exempt(self, code):
+        """A tecla é do Suspend ou de ligar e desligar um macro: os macros
+        não rodam por ela. Roda na thread do hub."""
+        return code in self._switch_codes or self.suspend_w.matches(code)
+
+    def _apply_switches(self):
+        """Um vigia por tecla de ligar e desligar dos macros da lista."""
+        if not hasattr(self, "_switch_ws"):
+            return
+        want = {m["switch"] for m in self.macros if m.get("switch")}
+        for code in list(self._switch_ws):
+            if code not in want:
+                self._switch_ws.pop(code).stop()
+        for code in want - set(self._switch_ws):
+            w = SuspendWatcher(code, hub=self.watcher.hub)
+            w.pressed.connect(lambda c=code: self._switch_pressed(c))
+            w.start()
+            self._switch_ws[code] = w
+        self._switch_codes = frozenset(want)
+
+    def _switch_pressed(self, code):
+        """A tecla de ligar e desligar de um macro (ou de vários, se a mesma
+        tecla estiver em mais de um): trocam juntos, e ligar um macro com os
+        macros de atalho desligados liga eles também."""
+        mine = [m for m in self.macros if m.get("switch") == code]
+        if not mine or self._macro_editing:
+            return
+        on = not all(m["enabled"] for m in mine)
+        for m in mine:
+            m["enabled"] = on
+        self._fill_macros()
+        if on and not self.macro_box.isChecked():
+            self.macro_box.setChecked(True)
+        self._apply_macros()
+        self._macro_beep("mon" if on else "moff")
+        self._save_timer.start()
 
     def _suspend_pressed(self):
         """Apertou a tecla do Suspend: os macros de atalho trocam de estado
@@ -27711,6 +29129,7 @@ class App(QWidget):
             # device por onde o Clicker clica
             self.engine.hub.set_output(path, self.mouse)
         self.engine.configure(self.macros, active)
+        self._apply_switches()
         self._sync_tabs()
         self._macros_ran()
 
@@ -27722,6 +29141,9 @@ class App(QWidget):
         self.macro_list.clear()
         for m in self.macros:
             title = m["name"] or hotkey_label(m)
+            if m.get("switch"):
+                title += "   · " + _("on/off: {key}",
+                                     key=key_label(m["switch"]))
             item = QListWidgetItem(f"{title}\n{macro_summary(m)}")
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             item.setCheckState(Qt.Checked if m["enabled"] else Qt.Unchecked)
@@ -27833,6 +29255,7 @@ class App(QWidget):
                                arm=(self.hk.code, self.hk.name))
             if dlg.exec() != QDialog.Accepted:
                 return 0
+            dlg.apply()
         new = imp.macros[:max(0, room)]
         self.macros += new
         self._fill_macros()
@@ -28042,7 +29465,9 @@ class App(QWidget):
                 "tray_style": self.tray_style,
                 "tray_color": self.tray_color,
                 "language": LANG,
-                "tower": self.tower.state()}
+                "tower": self.tower.state(),
+                "crosshair": self.cross_page.state(),
+                "recoil": self.recoil_page.state()}
 
     def _save_cfg(self):
         """A configuração no disco, de uma vez: um arquivo novo que troca de
@@ -28072,10 +29497,15 @@ class App(QWidget):
             (self.bridge or _KWIN).cleanup()
         self._save_timer.stop()
         self.sober_page.shutdown()
+        self.cross_page.shutdown()
+        self.recoil_page.shutdown()
         self.tower.shutdown()
         self.engine.stop_dock()
         self.dock.stop()
         self.engine.close()
+        for w_ in getattr(self, "_switch_ws", {}).values():
+            w_.stop()
+        self._switch_ws = {}
         self.watcher.stop()
         if self.trig_watcher:
             self.trig_watcher.stop()
