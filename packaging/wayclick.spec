@@ -6,7 +6,7 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.20.0
+Version:        1.21.0
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
@@ -77,6 +77,15 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Wed Dec 09 2026 Kxinha <noreply@github.com> - 1.21.0-1
+- Crosshair page: an overlay crosshair above full screen games (cross,
+  dot, circle, T or an image; color or RGB, border, sizes, offset),
+  optionally only while a chosen app is in full screen, with a hotkey.
+- Recoil page: pulls the mouse down while the left button is held, with
+  delay, stop time, only while aiming, app condition and a hotkey.
+- Each macro can have its own on/off hotkey, and Import AHK lets you
+  change the hotkeys and the Suspend key before adding.
+
 * Mon Dec 07 2026 Kxinha <noreply@github.com> - 1.20.0-1
 - Tower Defense: walks to the map vote boards and presses E Vote by
   itself, learns each board's photo, skips maps no strategy plays,

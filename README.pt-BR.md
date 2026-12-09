@@ -62,6 +62,15 @@ compositor e sem nada rodando como root.
   foco, mesmo minimizadas, e as outras janelas Wayland recebem num instante
   de foco emprestado de cerca de 0,1 s que guarda sua digitação e mantém
   escondida a janela escondida
+- **Mira na tela** desenhada por cima de todas as janelas, até de um jogo em
+  tela cheia, que os cliques atravessam: cruz, ponto, círculo, T ou uma
+  imagem sua, qualquer cor ou RGB, borda, tamanhos em pixels, deslocamento
+  X/Y, uma tecla de mostrar e esconder e, se quiser, só com um app escolhido
+  em tela cheia
+- **Controle de recoil**: enquanto você segura o botão esquerdo, puxa o
+  mouse para baixo (e para o lado, se quiser) na medida que você escolher,
+  sem mexer no resto do mouse, com atraso, tempo para parar, opção *só
+  mirando*, condição de app e tecla de ligar e desligar
 - **Anti-AFK** — mexe o ponteiro e devolve, com deriva zero
 - **Aviso de atualização** — avisa que saiu release nova, do GitHub ou do
   GitLab, sem você ir olhar
@@ -331,6 +340,12 @@ de um macro ou o atalho de armar e desarmar. Uma diferença do AutoHotkey: lá o
 Suspend não mexe num macro que já está rodando (isso é o `Pause`), e no
 WayClick ele também para os macros rodando e solta o que eles seguram, então
 um bhop que está disparando uma tecla para no instante do aperto.
+
+Cada macro também pode ter a sua própria tecla **Liga/desliga** (no editor
+do macro, nenhuma por padrão): ela marca e desmarca só aquele macro de dentro
+do jogo, parando ele se estiver rodando, e o jogo nunca recebe essa tecla.
+Ligar um macro assim também liga os macros de atalho se estavam suspensos. A
+lista mostra a tecla ao lado do nome do macro.
 
 **Importar AHK…** lê um arquivo `.ahk` (v1 ou v2) e transforma os atalhos dele
 em macros, mostrando antes no que cada um virou e o que não deu para converter,
@@ -1136,6 +1151,52 @@ programa que lê input raw pode ignorar evento sintético do X11, e isto vale s�
 para teclado, porque clique segue o cursor e não o foco, então mirar clique
 numa janela exigiria mover seu ponteiro.
 
+### Mira
+
+A página **Mira** desenha uma mira no meio da tela, por cima de todas as
+janelas, jogos em tela cheia inclusive, e os cliques passam direto por ela
+para o jogo. Escolha o formato (cruz, ponto, círculo, cruz ou círculo com
+ponto, um T sem o braço de cima, ou uma imagem sua, de preferência PNG com
+transparência, de 5% a 1000%), a cor ou **RGB** (as cores giram, uma volta a
+cada N segundos), a opacidade, o tamanho do braço, a espessura e o espaço no
+meio, o tamanho do ponto, o raio do círculo, uma **borda** com cor e largura
+em pixels, um **deslocamento X/Y** a partir do centro e em qual tela. A
+prévia ao lado mostra o resultado num fundo colorido enquanto você mexe.
+
+**Só com este app em tela cheia** mostra a mira só enquanto a janela ativa
+cobre a tela dela, tela cheia de verdade ou uma janela sem borda do tamanho
+da tela, e o nome do app ou o título contém o que você digitou (vazio vale
+qualquer app). A tecla **Mostrar/esconder** liga e desliga de dentro do jogo,
+e o jogo nunca recebe essa tecla.
+
+No Wayland ela é uma superfície **layer-shell** na camada Overlay (o
+protocolo do painel e das notificações do Plasma), pelo `layer-shell-qt` do
+KDE, que vem com o Plasma. A janela tem só o tamanho da mira, então o
+compositor não redesenha a tela inteira por causa dela. Alguns compositores
+param o scanout direto (e o tearing) enquanto qualquer superfície fica por
+cima de um jogo em tela cheia; se um jogo ficar diferente com ela, esconda
+com a tecla.
+
+### Recoil
+
+A página **Recoil** puxa o mouse para baixo enquanto você segura o botão
+esquerdo, para compensar o coice da arma. **Puxar para baixo** é quanto cada
+passo move (frações somam: 0,5 a cada 10 ms é 1 a cada 20 ms), **A cada** é
+de quanto em quanto tempo, e a linha embaixo diz quanto isso dá por segundo.
+**Puxar para o lado** soma um desvio horizontal (negativo é para a
+esquerda). **Começar após** espera antes de puxar, para os primeiros tiros
+que quase não sobem, e **Parar de puxar após** para em armas cujo recoil para
+de subir. **Só mirando** puxa só com o botão direito segurado junto, **Só com
+este app ativo** limita ao jogo, e a tecla **Liga/desliga** liga e desliga de
+dentro do jogo.
+
+Ele só lê os mouses, não captura: o seu movimento e os seus cliques chegam
+ao jogo sem mudança, e o puxão é somado por um mouse virtual do WayClick.
+Jogos que leem o mouse cru (quase todo jogo de tiro) recebem exatamente o
+valor escolhido; o cursor da área de trabalho passa pela aceleração do
+ponteiro do KDE. Jogos com anticheat podem ver isso como macro, então em
+partidas online é por sua conta e risco.
+
 ### Atualizações
 
 Instalado por pacote ou pelo `install.sh`, não existe lugar onde uma versão
@@ -1367,6 +1428,7 @@ também como o teste lê o que teria chegado ao compositor (veja
 
 ```bash
 python3 tests/t_ahk_import.py                       # o importador nos scripts de tests/ahk
+python3 tests/t_aim_ui.py                           # desenho da mira, puxão do recoil, teclas liga/desliga por macro, importar com teclas novas
 python3 tests/t_ahk_screen.py                       # PixelGetColor, PixelSearch, ImageSearch e Suspend vindos de um .ahk, numa tela falsa
 sg input -c "python3 tests/t_suspend_ui.py"         # o atalho de Suspend: o script de bhop, liga, desliga, Ctrl, avisos, config, --import
 python3 tests/t_ahk_vm.py                           # o interpretador de AutoHotkey: expressões, laços, funções, timers, erros, v1 e v2

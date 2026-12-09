@@ -237,10 +237,11 @@ host.close()
 w = a.App()
 w.sound.setChecked(False)
 names = [w.tabs.tabText(i) for i in range(w.tabs.count())]
-check("the window has the eight pages in the sidebar",
+check("the window has the ten pages in the sidebar",
       [n.replace("● ", "") for n in names] ==
       ["Click", "Keyboard", "Hotkeys", "Window", "Trigger", "Dock",
-       "Tower Defense", "Sober accounts"], str(names))
+       "Tower Defense", "Sober accounts", "Crosshair", "Recoil"],
+      str(names))
 groups = [t for t, _h, g in rows(w.tabs) if g]
 check("in two groups", groups == ["Automation", "Games"], str(groups))
 check("every page has an icon, even without the icon theme",

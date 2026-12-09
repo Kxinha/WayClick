@@ -60,6 +60,14 @@ running as root.
   X11 and Dock windows get it with no focus change, even minimized, and other
   Wayland windows get it in a borrowed instant of about 0.1 s that holds your
   typing and keeps hidden windows hidden
+- **Crosshair overlay** drawn above every window, even a game in full
+  screen, that clicks go through: cross, dot, circle, T or your own image,
+  any color or RGB, border, sizes in pixels, X/Y offset, a show/hide hotkey,
+  and optionally only while a chosen app is in full screen
+- **Recoil control**: while you hold the left button it pulls the mouse
+  down (and sideways, if you want) by the amount you set, never touching the
+  rest of the mouse, with a delay, a stop time, an *only while aiming*
+  option, an app condition and an on/off hotkey
 - **Anti-AFK** — nudges the pointer and puts it back, with zero drift
 - **Update check** — tells you a new release is out, from GitHub or GitLab,
   without you going to look
@@ -325,6 +333,12 @@ arm/disarm hotkey. One difference from AutoHotkey: Suspend there leaves a
 running macro alone (that is `Pause`), while WayClick also stops the macros
 that are running and lets go of anything they hold, so a bhop that is
 spamming a key stops the moment you press it.
+
+Each macro can also have its own **On/off hotkey** (in the macro editor,
+none by default): it ticks and unticks just that macro from inside the game,
+stopping it if it is running, and the game never receives that key. Turning
+a macro on this way also turns the hotkey macros on if they were suspended.
+The list shows the key next to the macro's name.
 
 **Import AHK…** reads a `.ahk` file (v1 or v2) and turns its hotkeys into
 macros, showing first what each one became and what it could not convert, by
@@ -1114,6 +1128,50 @@ that reads raw input may ignore synthetic X11 events, and this is keyboard
 only, since clicks follow the cursor rather than the focus, so aiming them at
 a window would mean moving your pointer.
 
+### Crosshair
+
+The **Crosshair** page draws a crosshair in the middle of the screen, above
+every window, games in full screen included, and clicks go straight through
+it to the game. Pick the shape (cross, dot, circle, cross or circle with a
+dot, a T with no top arm, or an image of your own, PNG with transparency
+works best, scaled from 5% to 1000%), the color or **RGB** (the colors cycle,
+one turn every N seconds), the opacity, the arm length, thickness and gap,
+the dot size, the circle radius, a **border** with its own color and width
+in pixels, an **X/Y offset** from the center and which screen. The preview
+next to the fields shows it on a busy background as you change it.
+
+**Only while this app is in full screen** shows it only while the active
+window covers its screen, real full screen or a borderless window the size of
+the screen, and its app name or title contains what you typed (empty means
+any app). The **Show/hide hotkey** turns it on and off from inside the game,
+and the game never receives that key.
+
+On Wayland it is a **layer-shell** surface on the Overlay layer (the protocol
+the Plasma panel and notifications use), through KDE's `layer-shell-qt`,
+which comes with Plasma. The window is only as big as the crosshair, so the
+compositor does not redraw the whole screen for it. Some compositors stop
+direct scanout (and tearing) while any surface sits above a full screen
+game; if a game feels different with it, hide it there with the hotkey.
+
+### Recoil
+
+The **Recoil** page pulls the mouse down while you hold the left button, to
+counter the kick of a weapon. **Pull down** is how far each step moves
+(fractions add up: 0.5 every 10 ms is 1 every 20 ms), **Every** how often,
+and the line below says what that is per second. **Pull sideways** adds a
+horizontal drift (negative is left). **Start after** waits before pulling,
+for the first shots that barely kick, and **Stop pulling after** stops for
+weapons whose recoil stops climbing. **Only while aiming** pulls only with
+the right button held too, **Only while this app is active** limits it to the
+game, and the **On/off hotkey** turns it on and off from inside the game.
+
+It only reads the mice, it does not grab them: your real movement and clicks
+go to the game untouched, and the pull is added by a virtual mouse of
+WayClick. Games that read raw mouse input (most shooters) get exactly the
+amount you set; the desktop cursor goes through KDE's pointer acceleration.
+Games with anti-cheat may see this as a macro, so in online matches it is at
+your own risk.
+
 ### Updates
 
 Installed from a package or `install.sh`, there is nowhere a new version would
@@ -1342,6 +1400,7 @@ root needed.
 
 ```bash
 python3 tests/t_ahk_import.py                       # the importer on the scripts in tests/ahk
+python3 tests/t_aim_ui.py                           # crosshair drawing, recoil pull, per macro on/off keys, import with new keys
 python3 tests/t_ahk_screen.py                       # PixelGetColor, PixelSearch, ImageSearch and Suspend from a .ahk, run on a fake screen
 sg input -c "python3 tests/t_suspend_ui.py"         # the Suspend hotkey: the bhop script, on, off, Ctrl, warnings, config, --import
 python3 tests/t_ahk_vm.py                           # the AutoHotkey interpreter: expressions, loops, functions, timers, errors, v1 and v2
