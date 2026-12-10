@@ -6,7 +6,7 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.21.0
+Version:        1.21.1
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
@@ -77,6 +77,10 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Wed Dec 09 2026 Kxinha <noreply@github.com> - 1.21.1-1
+- Update now downloads, checks and installs the new version (package,
+  AppImage or install.sh copy), then Restart now opens it.
+
 * Wed Dec 09 2026 Kxinha <noreply@github.com> - 1.21.0-1
 - Crosshair page: an overlay crosshair above full screen games (cross,
   dot, circle, T or an image; color or RGB, border, sizes, offset),

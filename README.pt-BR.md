@@ -1201,8 +1201,8 @@ partidas online é por sua conta e risco.
 
 Instalado por pacote ou pelo `install.sh`, não existe lugar onde uma versão
 nova se anuncie — então o WayClick pergunta ao repositório. Quando existe
-release mais nova que a sua, aparece uma barra no topo com o botão **Baixar**,
-que abre aquela release; o `×` esconde até a próxima abertura, de propósito: a
+release mais nova que a sua, aparece uma barra no topo com o botão
+**Atualizar agora**; o `×` esconde até a próxima abertura, de propósito: a
 graça é justamente avisar **toda** vez que você abrir, até você atualizar.
 Iniciado com `--tray`, o aviso chega como notificação da bandeja, já que não há
 janela onde pôr a barra.
@@ -1214,8 +1214,10 @@ atrasa a janela abrir. **Ajuda > Procurar atualizações** pergunta na hora e
 responde mesmo quando não há novidade; **Configurações > Procurar atualizações
 ao abrir** desliga a checagem automática, e aí nada é requisitado.
 
-Nada é baixado nem instalado por você: o botão abre a página da release e você
-atualiza do jeito que instalou.
+**Atualizar agora** baixa a versão nova, confere com o `SHA256SUMS` da release e
+instala: pacote vai pelo pacman, apt, dnf ou zypper (a senha é pedida uma vez),
+AppImage é trocado onde estiver, e a cópia do `install.sh` é trocada em
+`~/.local`. Depois **Reiniciar agora** abre a nova.
 
 ### Anti-AFK
 

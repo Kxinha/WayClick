@@ -1176,8 +1176,7 @@ your own risk.
 
 Installed from a package or `install.sh`, there is nowhere a new version would
 announce itself — so WayClick asks the repository. When a release is newer than
-what you are running, a bar appears at the top with a **Download** button that
-opens that release; `×` hides it until the next launch, on purpose: the whole
+what you are running, a bar appears at the top with an **Update now** button; `×` hides it until the next launch, on purpose: the whole
 point is that it tells you *every* time you open it, until you update. Started
 with `--tray`, the notice arrives as a tray message instead, since there is no
 window to put a bar on.
@@ -1189,8 +1188,10 @@ window opening. **Help > Check for updates** asks right now and answers even
 when there is nothing new; **Settings > Check for updates on start** turns the
 automatic check off, and then nothing is requested at all.
 
-Nothing is downloaded or installed for you: the button opens the release page
-and you update the way you installed it.
+**Update now** downloads the new version, checks it against the release's
+`SHA256SUMS` and installs it: a package goes through pacman, apt, dnf or zypper
+(the password is asked once), an AppImage is replaced where it is, and an
+`install.sh` copy is replaced in `~/.local`. Then **Restart now** opens it.
 
 ### Anti-AFK
 

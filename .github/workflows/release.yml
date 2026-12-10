@@ -37,5 +37,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }
+      # the Update now button reads SHA256SUMS; wayclick.py is for install.sh copies
+      - uses: actions/checkout@v4
+        with: { path: src }
+      - run: cp src/wayclick.py dist/ && cd dist && sha256sum * > /tmp/SHA256SUMS && mv /tmp/SHA256SUMS .
       - uses: softprops/action-gh-release@v2
         with: { files: dist/* }
