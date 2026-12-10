@@ -41,7 +41,7 @@ except ImportError:
              "python3-pyside6.qtmultimedia\n"
              "  any distro:    pip install --user PySide6")
 
-VERSION = "1.21.0"
+VERSION = "1.21.1"
 HOMEPAGE = "https://github.com/Kxinha/WayClick"
 
 # ------------------------------------------------------------ updates ----
@@ -142,6 +142,249 @@ class UpdateCheck(QObject):
                 self.done.emit(tag, link)
                 return
         self.done.emit("", "")
+
+
+# Baixar, conferir e instalar a versão nova. Só roda quando alguém aperta
+# Atualizar. O que fazer depende de como esta cópia chegou aqui: pacote da
+# distro (pkexec e o gerenciador de pacotes), AppImage (troca o arquivo) ou
+# install.sh (troca o wayclick.py em ~/.local). O que for baixado tem que bater
+# com o SHA256SUMS da release, senão nada é mexido.
+UPDATE_BASES = (
+    "https://github.com/Kxinha/WayClick/releases/download/{tag}",
+    "https://gitlab.com/kxinha/WayClick/-/releases/{tag}/downloads",
+)
+UPDATE_FILES = {
+    "appimage": r"WayClick-[\d.]+-x86_64\.AppImage",
+    "arch": r"wayclick-[\d.]+-\d+-any\.pkg\.tar\.zst",
+    "deb": r"wayclick_[\d.]+_all\.deb",
+    "rpm": r"wayclick-[\d.]+-\d+\S*\.noarch\.rpm",
+    "copy": r"wayclick\.py",
+}
+
+
+class UpdateError(Exception):
+    """The message is meant to be shown as it is."""
+
+
+def upd_owner(path, package):
+    """'arch', 'deb' or 'rpm' when the package `package` owns `path`."""
+    for kind, cmd in (("arch", ["pacman", "-Qqo", path]),
+                      ("deb", ["dpkg-query", "-S", path]),
+                      ("rpm", ["rpm", "-qf", "--qf", "%{NAME}", path])):
+        if not shutil.which(cmd[0]):
+            continue
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
+                               env={**os.environ, "LC_ALL": "C"})
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode == 0 and package in r.stdout.split(":")[0]:
+            return kind
+    return ""
+
+
+def upd_install_kind(me, package):
+    """'appimage', 'arch', 'deb', 'rpm', 'git' or 'copy' for the file `me`."""
+    if upd_appimage():
+        return "appimage"
+    me = os.path.realpath(me)
+    if me.startswith(("/usr/", "/opt/")):
+        kind = upd_owner(me, package)
+        if kind:
+            return kind
+    here = os.path.dirname(me)
+    for folder in (here, os.path.dirname(here)):
+        if os.path.exists(os.path.join(folder, ".git")):
+            return "git"
+    return "copy"
+
+
+def upd_appimage():
+    """The .AppImage file this program runs from, or ''. The variable alone is
+    not proof: another AppImage that started this one leaves it behind."""
+    path, mount = os.environ.get("APPIMAGE", ""), os.environ.get("APPDIR", "")
+    here = os.path.realpath(__file__)
+    if path and os.path.isfile(path) and mount and here.startswith(
+            os.path.realpath(mount) + os.sep):
+        return path
+    return ""
+
+
+def upd_open(url, agent):
+    return urllib.request.urlopen(
+        urllib.request.Request(url, headers={"User-Agent": agent}),
+        timeout=30)
+
+
+def upd_release_files(bases, agent, sums="SHA256SUMS"):
+    """(base url, {file: sha256}) from the first release folder that answers."""
+    last = ""
+    for base in bases:
+        try:
+            with upd_open(f"{base}/{sums}", agent) as fh:
+                text = fh.read(256 * 1024).decode("utf-8", "replace")
+        except (OSError, ValueError) as e:
+            last = str(e)
+            continue
+        files = {}
+        for line in text.splitlines():
+            part = line.split()
+            name = part[1].lstrip("*") if len(part) == 2 else ""
+            if len(part) == 2 and len(part[0]) == 64 and "/" not in name:
+                files[name] = part[0].lower()
+        if files:
+            return base, files
+    raise UpdateError(f"Could not read the list of files of the release. {last}".strip())
+
+
+def upd_download(url, dest, sha256, agent, progress=None):
+    """Download to `dest` and refuse it when the sha256 is another one."""
+    h = hashlib.sha256()
+    try:
+        with upd_open(url, agent) as fh, open(dest, "wb") as out:
+            total, got = int(fh.headers.get("Content-Length") or 0), 0
+            while True:
+                block = fh.read(256 * 1024)
+                if not block:
+                    break
+                out.write(block)
+                h.update(block)
+                got += len(block)
+                if progress:
+                    progress(got, total)
+    except (OSError, ValueError) as e:
+        raise UpdateError(f"The download failed: {e}") from e
+    if h.hexdigest() != sha256:
+        raise UpdateError("The downloaded file does not match its SHA256, "
+                          "nothing was installed.")
+    os.chmod(dest, 0o644)
+
+
+def upd_install_package(kind, path):
+    """Hand the package to the system's package manager, as root by pkexec."""
+    if not shutil.which("pkexec"):
+        raise UpdateError("pkexec (polkit) is not installed, so the update "
+                          "cannot ask for the password.")
+    if kind == "arch":
+        cmd = ["pacman", "-U", "--noconfirm", path]
+    elif kind == "deb":
+        cmd = ["apt-get", "install", "-y", path]
+    elif os.path.exists("/run/ostree-booted"):
+        cmd = ["rpm-ostree", "install", "-y", path]
+    elif shutil.which("dnf"):
+        cmd = ["dnf", "install", "-y", path]
+    elif shutil.which("zypper"):
+        cmd = ["zypper", "--non-interactive", "install", "--allow-unsigned-rpm", path]
+    else:
+        cmd = ["yum", "install", "-y", path]
+    r = subprocess.run(["pkexec", *cmd], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                       errors="replace")
+    if r.returncode in (126, 127):
+        raise UpdateError("The password was not given, nothing was changed.")
+    if r.returncode:
+        tail = "\n".join(r.stdout.strip().splitlines()[-6:])
+        raise UpdateError(f"The package manager gave an error:\n{tail}")
+
+
+def upd_replace_file(new, old, mode=None):
+    """Swap `old` for `new` in one step; a running program keeps its old file."""
+    old = os.path.realpath(old)
+    tmp = old + ".new"
+    try:
+        shutil.copyfile(new, tmp)
+        os.chmod(tmp, mode if mode is not None else os.stat(old).st_mode & 0o777)
+        os.replace(tmp, old)
+    except OSError as e:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise UpdateError(f"Could not write {old}: {e.strerror or e}") from e
+
+
+def upd_workdir():
+    d = tempfile.mkdtemp(prefix="update-")
+    os.chmod(d, 0o755)          # apt reads the package as its own user
+    return d
+
+
+def upd_clean_env():
+    """The environment for the new program: what the AppImage set is taken out."""
+    env = dict(os.environ)
+    if upd_appimage():
+        for k in ("PYTHONHOME", "PYTHONPATH", "LD_LIBRARY_PATH", "APPDIR",
+                  "APPIMAGE", "ARGV0", "OWD"):
+            env.pop(k, None)
+    return env
+
+
+def upd_restart(argv):
+    """Become the new program, in this same process. Call it after Qt is done."""
+    try:
+        os.execve(argv[0], argv, upd_clean_env())
+    except OSError as e:
+        print(f"could not start again: {e}", file=sys.stderr)
+
+
+def install_update(tag, progress=None):
+    """Instala a versão `tag` por cima desta cópia e devolve o comando que a
+    abre de novo. Bloqueia: roda fora da thread da UI."""
+    me = os.path.abspath(__file__)
+    agent = f"WayClick/{VERSION}"
+    kind = upd_install_kind(me, "wayclick")
+    if kind == "git":
+        raise UpdateError("This copy is a git checkout: update it with git pull.")
+    base, files = upd_release_files([b.format(tag=tag) for b in UPDATE_BASES], agent)
+    name = next((n for n in files if re.fullmatch(UPDATE_FILES[kind], n)), "")
+    if not name:
+        raise UpdateError("This release has no file for this kind of install.")
+    tmp = upd_workdir()
+    try:
+        path = os.path.join(tmp, name)
+        upd_download(f"{base}/{name}", path, files[name], agent, progress)
+        if kind == "appimage":
+            upd_replace_file(path, upd_appimage(), 0o755)
+            return [upd_appimage(), *sys.argv[1:]]
+        if kind == "copy":
+            with open(path, encoding="utf-8") as fh:
+                src = fh.read()
+            try:
+                compile(src, name, "exec")
+            except SyntaxError as e:
+                raise UpdateError("The new version does not run on this Python.") from e
+            upd_replace_file(path, me)
+        else:
+            upd_install_package(kind, path)
+        return [sys.executable, me, *sys.argv[1:]]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+class UpdateRun(QObject):
+    """O install_update fora da thread da UI."""
+    progress = Signal(int)           # 0 a 100
+    done = Signal(object, str)       # comando para reabrir, ou (None, erro)
+
+    def start(self, tag):
+        threading.Thread(target=self._run, args=(tag,), daemon=True).start()
+
+    def _run(self, tag):
+        last = [-1]
+
+        def step(got, total):
+            pct = int(got * 100 / total) if total else 0
+            if pct != last[0]:
+                last[0] = pct
+                self.progress.emit(pct)
+        try:
+            argv = install_update(tag, step)
+        except UpdateError as e:
+            self.done.emit(None, str(e))
+        except Exception as e:           # noqa: BLE001
+            self.done.emit(None, f"{type(e).__name__}: {e}")
+        else:
+            self.done.emit(argv, "")
 
 
 # ---------------------------------------------------------------- uinput ----
@@ -18500,7 +18743,20 @@ TRANSLATIONS = {
         "Check for updates on start": "Procurar atualizações ao abrir",
         "WayClick {v} is available. You have {cur}.":
             "WayClick {v} disponível. Você tem a {cur}.",
-        "Download": "Baixar",
+        "Update now": "Atualizar agora",
+        "Restart now": "Reiniciar agora",
+        "Try again": "Tentar de novo",
+        "Downloading WayClick {v}: {p}%": "Baixando o WayClick {v}: {p}%",
+        "Installing WayClick {v}…": "Instalando o WayClick {v}…",
+        "WayClick {v} is installed. Restart it to use it.":
+            "WayClick {v} instalado. Reinicie para usar.",
+        "The update did not finish: {e}": "A atualização não terminou: {e}",
+        "The password was not given, nothing was changed.":
+            "a senha não foi dada, nada mudou.",
+        "The downloaded file does not match its SHA256, nothing was installed.":
+            "o arquivo baixado não bate com o SHA256, nada foi instalado.",
+        "This copy is a git checkout: update it with git pull.":
+            "esta cópia é um clone do git, atualize com git pull.",
         "Dismiss until next launch": "Esconder até a próxima abertura",
         "You are up to date ({v}).": "Você já está na versão mais recente ({v}).",
         "Could not check for updates.":
@@ -26765,6 +27021,11 @@ class App(QWidget):
         self._update_last = float(cfg.get("update_last", 0) or 0)
         self._update_hidden = False      # o × vale só nesta sessão
         self._update_told = False
+        self._update_state = ""         # running, done, failed
+        self._update_error = ""
+        self._update_pct = 0
+        self._restart_wanted = False
+        self.restart_argv = None        # com o que reabrir depois de atualizar
         self._tray_start = False         # só --tray avisa pela bandeja
         self._manual_check = False
         self.theme = cfg.get("theme", "System")
@@ -27205,8 +27466,8 @@ class App(QWidget):
         self.update_lbl = QLabel("")
         self.update_lbl.setWordWrap(True)
         self.update_lbl.setStyleSheet("color:#3daee9;font-weight:bold;")
-        self.update_btn = QPushButton(_("Download"))
-        self.update_btn.clicked.connect(self._open_update)
+        self.update_btn = QPushButton(_("Update now"))
+        self.update_btn.clicked.connect(self._update_clicked)
         self.update_x = QPushButton("×")
         self.update_x.setFixedWidth(26)
         self.update_x.setToolTip(_("Dismiss until next launch"))
@@ -27344,6 +27605,9 @@ class App(QWidget):
         # em si é no máximo uma por dia, e nunca atrasa a abertura.
         self.updater = UpdateCheck()
         self.updater.done.connect(self._update_done)
+        self.update_run = UpdateRun()
+        self.update_run.progress.connect(self._update_progress)
+        self.update_run.done.connect(self._update_installed)
         self._show_update()
         if (AUTO_UPDATE_CHECK and self.update_auto
                 and time.time() - self._update_last > UPDATE_EVERY):
@@ -27823,7 +28087,6 @@ class App(QWidget):
         self.act_auto.setText(_("Start with system"))
         self.act_updates.setText(_("Check for updates on start"))
         self.act_update.setText(_("Check for updates"))
-        self.update_btn.setText(_("Download"))
         self.update_x.setToolTip(_("Dismiss until next launch"))
         self._show_update()
         for name, act in self.theme_acts.items():
@@ -27981,9 +28244,26 @@ class App(QWidget):
         if not newer or self._update_hidden:
             self.update_bar.hide()
             return
-        text = _("WayClick {v} is available. You have {cur}.",
-                 v=newer.lstrip("vV"), cur=VERSION)
+        v = newer.lstrip("vV")
+        state = self._update_state
+        if state == "running":
+            text = (_("Downloading WayClick {v}: {p}%", v=v, p=self._update_pct)
+                    if self._update_pct < 100 else
+                    _("Installing WayClick {v}…", v=v))
+        elif state == "done":
+            text = _("WayClick {v} is installed. Restart it to use it.", v=v)
+        elif state == "failed":
+            text = _("The update did not finish: {e}",
+                     e=_(self._update_error))
+        else:
+            text = _("WayClick {v} is available. You have {cur}.",
+                     v=v, cur=VERSION)
         self.update_lbl.setText(text)
+        self.update_btn.setText(
+            _("Restart now") if state == "done" else
+            _("Try again") if state == "failed" else _("Update now"))
+        self.update_btn.setEnabled(state != "running")
+        self.update_x.setEnabled(state != "running")
         self.update_bar.show()
         # sem janela (--tray) a barra não serve para nada, e o aviso vai pela
         # bandeja. isVisible() não serve para decidir isso: no fim do __init__
@@ -28004,8 +28284,30 @@ class App(QWidget):
         self._update_hidden = True
         self.update_bar.hide()
 
-    def _open_update(self):
-        QDesktopServices.openUrl(QUrl(self._update_url or HOMEPAGE))
+    def _update_clicked(self):
+        """Atualizar agora; depois de instalada, reabrir."""
+        if self._update_state == "running":
+            return
+        if self._update_state == "done":
+            self._restart_wanted = True
+            QApplication.quit()          # o __main__ reabre com restart_argv
+            return
+        self.restart_argv = None
+        self._update_state, self._update_pct = "running", 0
+        self._show_update()
+        self.update_run.start(newer_version(self._update_tag))
+
+    @Slot(int)
+    def _update_progress(self, pct):
+        self._update_pct = pct
+        self._show_update()
+
+    @Slot(object, str)
+    def _update_installed(self, argv, error):
+        self._update_state = "done" if argv else "failed"
+        self._update_error, self.restart_argv = error, argv
+        self._update_hidden = False
+        self._show_update()
 
     def _toggle_autostart(self, on):
         if not set_autostart(on):
@@ -29646,4 +29948,8 @@ if __name__ == "__main__":
         w.start_hidden()                  # início silencioso, só a bandeja
     else:
         w.show()
-    sys.exit(app.exec())
+    code = app.exec()
+    if w._update_state == "done" and w.restart_argv and w._restart_wanted:
+        w.cleanup()
+        upd_restart(w.restart_argv)
+    sys.exit(code)
