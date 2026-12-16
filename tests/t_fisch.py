@@ -80,6 +80,35 @@ items.save()
 page.update_log("item", "2")
 check("hotbar settings and counter saved", page.cfg["hotbar"]["slots"]["2"]["used"] == 1
       and page.cfg["hotbar"]["slots"]["2"]["enabled"])
+
+
+def settle():
+    for _ in range(5):
+        app.processEvents()
+
+
+wrap_rows = (page.cycle_row, page.rod_row)
+w.show()
+w.resize(1100, 700)
+settle()
+check("Fisch rows stay on one line in a wide window",
+      not any(r.stacked for r in wrap_rows)
+      and all(r.right.y() == r.left.y() for r in wrap_rows))
+w.resize(470, 700)
+settle()
+check("and wrap instead of widening a narrow window", w.width() < 520
+      and all(r.stacked and r.right.y() > r.left.y()
+              and r.right.geometry().right() <= r.width() for r in wrap_rows), str(w.width()))
+w.resize(1100, 700)
+settle()
+check("and join again when it widens", not any(r.stacked for r in wrap_rows))
+w.hide()
+w._set_language("en_US")
+slots = a.FischHotbarDialog(page).findChild(a.QWidget, "slots").layout()
+heads = [slots.itemAtPosition(0, col).widget().caption.text() for col in range(7)]
+check("hotbar columns in English",
+      heads == ["Slot", "Enabled", "Minutes", "Seconds", "Limit", "Uses", "Reset"], str(heads))
+w._set_language("pt_BR")
 page.stop.clear()
 check("only fishing requests 60 FPS", page.capture.fps == 60 and a.SCREEN().fps == 10)
 page.update_log("cycle", "")
