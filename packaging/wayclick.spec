@@ -6,7 +6,7 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.22.1
+Version:        1.23.0
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
@@ -77,6 +77,13 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Wed Dec 16 2026 Kxinha <noreply@github.com> - 1.23.0-1
+- Fisch by AltS2: General, Normal, Merlin's Staff and custom rod presets
+  with their own colors and reel area, item hotbar profiles with
+  intervals, limits and use counters, stop after a number of cycles,
+  Blue, AMOLED and White themes, help on every field.
+- About names the project owner and credits AltS2.
+
 * Tue Dec 15 2026 Kxinha <noreply@github.com> - 1.22.1-1
 - Fisch by AltS2: reads only the meter or reel area straight from KWin on
   KDE (portal elsewhere), finds the meter again after a camera zoom.

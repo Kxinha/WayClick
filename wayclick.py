@@ -43,7 +43,7 @@ except ImportError:
              "python3-pyside6.qtmultimedia\n"
              "  any distro:    pip install --user PySide6")
 
-VERSION = "1.22.1"
+VERSION = "1.23.0"
 HOMEPAGE = "https://github.com/Kxinha/WayClick"
 
 # ------------------------------------------------------------ updates ----
