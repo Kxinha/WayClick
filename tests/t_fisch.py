@@ -79,6 +79,29 @@ cast[135:230, 451:457] = 235
 cast[135:150, 451:457] = np.linspace(110, 150, 6).astype(np.uint8)[None, :, None]
 rect = a.fisch_locate(cast, 480)
 check("shaded meter detected", rect and .79 < a.fisch_fill(cast, rect) < .85)
+
+def meter(x, y, width, height, filled):
+    # O cenário escuro continua abaixo da barra e confunde a busca pelas bordas.
+    frame = np.full((820, 921, 3), 35, np.uint8)
+    frame[y:y+height, x:x+width+2] = 0
+    frame[y:y+height, x+1:x+width+1] = 62
+    frame[y:y+width, x:x+width+2] = (80, 160, 65)
+    frame[y+height-filled:y+height, x+1:x+width+1] = 235
+    return frame
+
+
+near = meter(744, 261, 20, 457, 318)
+far = meter(566, 357, 7, 173, 156)
+near_rect = (745, 261, 765, 718)
+far_rect = (567, 357, 574, 530)
+check("near camera on a dark background", a.fisch_locate(near, 1080) == near_rect)
+check("far camera on a dark background", a.fisch_locate(far, 1080) == far_rect)
+check("zoom reacquires the meter in the same frame",
+      a.fisch_track(near, 1080, far_rect) == near_rect
+      and a.fisch_track(far, 1080, near_rect) == far_rect)
+check("do not track the old position after losing the meter",
+      a.fisch_track(np.full_like(near, 35), 1080, near_rect) is None)
+
 peak = a.FischPeak(1., .008)
 for i in range(16):
     t = .52 + i * .02
@@ -149,5 +172,61 @@ except a.VisionError:
     pass
 check("lost capture releases held click and portal",
       events == [True, False, "closed"] and not screen.users)
+
+
+class KWin:
+    h, w = blank.shape[:2]
+
+    def __init__(self, offset):
+        self.closed = False
+        self.regions = []
+        self.images = iter([cast, blank, reel, narrow, reel, blank])
+
+    def grab_region(self, region):
+        self.regions.append(region)
+        x, y, width, height = region
+        x, y = int(x * self.w), int(y * self.h)
+        img = next(self.images, blank)
+        return img[y:y + int(height * self.h), x:x + int(width * self.w)]
+
+    def close(self):
+        self.closed = True
+
+
+with patch.dict(os.environ, XDG_CURRENT_DESKTOP="KDE"):
+    stop.clear()
+    events.clear()
+    direct = KWin((0, 0))
+    with patch.object(a, "FischKWin", return_value=direct), patch.object(
+            screen, "start", side_effect=AssertionError("portal started")):
+        runner.run_desktop(stop, threading.Event(), False, Input)
+    check("KWin reads only the cast and reel regions during fishing",
+          direct.regions[0] == cfg["cast_region"]
+          and all(r == cfg["reel_region"] for r in direct.regions[1:])
+          and direct.closed and events[-3:] == [False, "cycle", "closed"])
+    stop.clear()
+    events.clear()
+    with patch.object(a, "FischKWin", side_effect=ImportError("dbus")):
+        screen.images = iter([blank, blank, cast, blank, reel, narrow, reel, blank])
+        runner.run_desktop(stop, threading.Event(), False, Input)
+    check("portal fallback without dbus-python", events[-2:] == ["cycle", "closed"]
+          and not screen.users)
+    stop.clear()
+    events.clear()
+    with patch.object(a, "FischKWin", return_value=direct), patch.object(
+            direct, "grab_region", side_effect=a.VisionError("lost")), patch.object(
+            screen, "start", side_effect=AssertionError("restarted after failure")):
+        try:
+            runner.run_desktop(stop, threading.Event(), False, Input)
+        except a.VisionError:
+            pass
+    check("lost KWin frame releases button without a second cast",
+          events == [True, False, "closed"] and runner.kwin is None)
+    with patch.object(a, "FischKWin") as backend, patch.object(
+            stop, "wait", return_value=True) as wait:
+        runner.run_desktop(stop, threading.Event(), True, Input)
+        check("cancelling button delay opens no devices",
+              wait.call_args.args == (cfg["start_delay"],) and not backend.called)
+
 tmp.cleanup()
 raise SystemExit(h.finish())
