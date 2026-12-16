@@ -27157,6 +27157,11 @@ FISCH_ENGLISH = {
     'Captura': 'Screenshot',
     'Confira os ajustes': 'Check your settings',
     'Zerar': 'Reset',
+    'Ativo': 'Enabled',
+    'Minutos': 'Minutes',
+    'Segundos': 'Seconds',
+    'Limite': 'Limit',
+    'Usos': 'Uses',
     'Falha na captura: {}': 'Screen capture failed: {}',
 }
 
@@ -28533,6 +28538,61 @@ def fisch_help_row(control, key):
     return row
 
 
+class FischWrapRow(FW.QWidget):
+    """Dois grupos lado a lado; o da direita desce quando a página fica estreita."""
+    def __init__(self, left, right):
+        super().__init__()
+        self.left, self.right = self.group(left), self.group(right)
+        self.grid = FW.QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setColumnStretch(0, 1)
+        self.grid.addWidget(self.left, 0, 0)
+        self.stacked = None
+        self.arrange(False)
+
+    @staticmethod
+    def group(items):
+        box = FW.QWidget()
+        row = FW.QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        for item in items:
+            if item is None:
+                row.addStretch()
+            elif isinstance(item, tuple):
+                row.addWidget(*item)
+            else:
+                row.addWidget(item)
+        return box
+
+    def wide_width(self):
+        return (self.left.sizeHint().width() + max(0, self.grid.horizontalSpacing())
+                + self.right.sizeHint().width())
+
+    def arrange(self, stacked):
+        if stacked == self.stacked:
+            return
+        self.stacked = stacked
+        self.grid.removeWidget(self.right)
+        if stacked:
+            self.grid.addWidget(self.right, 1, 0, FC.Qt.AlignmentFlag.AlignLeft)
+        else:
+            self.grid.addWidget(self.right, 0, 1, FC.Qt.AlignmentFlag.AlignRight)
+        self.updateGeometry()
+
+    def minimumSizeHint(self):
+        # Empilhado cabe na largura do maior grupo, não na soma dos dois.
+        size = super().minimumSizeHint()
+        size.setWidth(max(self.left.minimumSizeHint().width(),
+                          self.right.minimumSizeHint().width()))
+        return size
+
+    def event(self, event):
+        if event.type() in (FC.QEvent.Type.Resize, FC.QEvent.Type.Show,
+                            FC.QEvent.Type.LayoutRequest):
+            self.arrange(self.width() < self.wide_width())
+        return super().event(event)
+
+
 def fisch_validate_region(region):
     if (isinstance(region, (list, tuple)) and len(region) == 4
             and all(type(n) in (int, float) and 0 <= n <= 1 for n in region)):
@@ -29183,6 +29243,8 @@ class FischPage(QWidget):
         self.cycles = 0
         self.selected = False
         self.setObjectName("fisch")
+        # Sem isso o tema pinta só os textos e o fundo segue o tema do app.
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         col = QVBoxLayout(self)
         self.title = QLabel()
         col.addWidget(self.title)
@@ -29192,14 +29254,9 @@ class FischPage(QWidget):
         self.keys = QLabel()
         self.keys.setWordWrap(True)
         col.addWidget(self.keys)
-        row = QHBoxLayout()
         self.count = QLabel()
         self.reset = QPushButton()
         self.reset.clicked.connect(self.clear_count)
-        row.addWidget(self.count)
-        row.addWidget(self.reset)
-        row.addWidget(FischHelpIcon("reset"))
-        row.addStretch()
         self.limit_label = FW.QLabel()
         self.limit = FW.QSpinBox()
         self.limit.setRange(1, 999999)
@@ -29211,20 +29268,16 @@ class FischPage(QWidget):
         self.limit.setEnabled(not self.infinite.isChecked())
         self.limit.valueChanged.connect(self.change_limit)
         self.infinite.toggled.connect(self.change_limit)
-        row.addWidget(self.limit_label)
-        row.addWidget(FischHelpIcon("cycle_limit"))
-        row.addWidget(self.limit)
-        row.addWidget(self.infinite)
-        row.addWidget(FischHelpIcon("infinite"))
-        col.addLayout(row)
-        rod_row = FW.QHBoxLayout()
+        # Em janela estreita o limite desce para baixo do contador.
+        self.cycle_row = FischWrapRow(
+            (self.count, self.reset, FischHelpIcon("reset"), None),
+            (self.limit_label, FischHelpIcon("cycle_limit"), self.limit,
+             self.infinite, FischHelpIcon("infinite")))
+        col.addWidget(self.cycle_row)
         self.rod_label = FW.QLabel()
         self.rod = FW.QComboBox()
         self.rod_label.setBuddy(self.rod)
         self.rod.currentIndexChanged.connect(self.change_rod)
-        rod_row.addWidget(self.rod_label)
-        rod_row.addWidget(FischHelpIcon("rod"))
-        rod_row.addWidget(self.rod, 1)
         self.rod.setSizeAdjustPolicy(FW.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.rod.setMinimumContentsLength(10)
         self.presets_button = FW.QPushButton()
@@ -29239,13 +29292,13 @@ class FischPage(QWidget):
         self.custom_rods = menu.addMenu("")
         self.custom_rods.aboutToShow.connect(self.list_custom_rods)
         self.presets_button.setMenu(menu)
-        rod_row.addWidget(self.presets_button)
-        rod_row.addWidget(FischHelpIcon("presets"))
         self.items_button = FW.QPushButton()
         self.items_button.clicked.connect(self.configure_items)
-        rod_row.addWidget(self.items_button)
-        rod_row.addWidget(FischHelpIcon("items"))
-        col.addLayout(rod_row)
+        self.rod_row = FischWrapRow(
+            (self.rod_label, FischHelpIcon("rod"), (self.rod, 1)),
+            (self.presets_button, FischHelpIcon("presets"),
+             self.items_button, FischHelpIcon("items")))
+        col.addWidget(self.rod_row)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(300)
@@ -29306,7 +29359,8 @@ class FischPage(QWidget):
             "white": ("#fff", "#172131", "#e8eff9", "#15558c"),
         }[self.cfg["theme"]]
         self.setStyleSheet(f"""
-            QWidget#fisch, QWidget#fisch QPlainTextEdit, QWidget#fisch QLabel
+            QWidget#fisch, QWidget#fisch QPlainTextEdit, QWidget#fisch QLabel,
+            QWidget#fisch QDialog
                 {{ background: {bg}; color: {fg}; }}
             QWidget#fisch QPushButton, QWidget#fisch QComboBox, QWidget#fisch QSpinBox
                 {{ background: {button}; color: {accent}; }}
