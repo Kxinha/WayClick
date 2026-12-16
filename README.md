@@ -190,8 +190,8 @@ wayclick --version
 
 The pages sit in a sidebar on the left, in two groups, as in System
 Settings. **Automation** has **Click**, **Keyboard**, **Hotkeys**, **Window**
-and **Trigger**, and **Games** has **Dock**, **Tower Defense** and **Sober
-accounts**. **Hotkeys** holds the AutoHotkey style macros, which run on their
+and **Trigger**, and **Games** has **Dock**, **Tower Defense**, **Sober
+accounts**, **Crosshair**, **Recoil** and **Roblox**. **Hotkeys** holds the AutoHotkey style macros, which run on their
 own hotkeys and do not need Start. **Click**, **Keyboard** and **Window** are
 the three things Start can run. Each has an *enable* box, and its name in the
 sidebar shows a dot when it is on, so you can see what is armed without
@@ -628,6 +628,26 @@ a link of a Dock macro is not opened while an account is open in the Dock,
 and the Dock says so. The Dock
 needs a Plasma Wayland session (`kwin_wayland`) and `dbus-daemon`, which come
 with Plasma.
+
+### Fisch (Roblox)
+
+Open **Games → Roblox → Fisch** and keep that page selected. Equip a rod, point at
+the water and press **F2** to start or pause. **F3** stops fishing without
+quitting WayClick. Leaving the page stops fishing and gives the hotkeys back
+to the other tools. Stop any other automation using these keys first.
+
+Use the [screen steps](#screen-steps) dependencies and share the monitor
+showing the game when prompted. Keep the game visible and focused. Pause
+before switching applications. The macro uses the desktop mouse and keyboard.
+It asks for up to 60 frames per second for fishing only.
+
+**Fishing settings** includes meter detection, Enter timing, reel tracking,
+shortcuts and a black AMOLED theme. The defaults target a 1920×1080 desktop
+with maximum precision enabled. If the layout differs, select the meter
+interior and the full horizontal track from a screenshot or timed capture.
+Automatic casting predicts the peak. A cycle ends after the reel bar has
+been gone for 0.3 s, followed by a 0.1 s delay before the next cast.
+The counter records completed cycles, including unsuccessful catches.
 
 ### The Tower Defense tab
 

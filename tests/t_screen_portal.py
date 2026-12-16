@@ -401,7 +401,7 @@ def client(a, h, check, blog, mode_path, until):
           cap.state == "off" and cap.frames() == []
           and until(lambda: calls(blog, "Session.Close"), 5))
 
-    cap = a.ScreenCapture(tok)
+    cap = a.ScreenCapture(tok, fps=60)  # Fisch
     ok = cap.ensure(timeout=60)
     sel = calls(blog, "SelectSources")
     opts = sel[-1]["options"] if sel else {}
