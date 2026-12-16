@@ -20533,6 +20533,7 @@ TRANSLATIONS = {
     },
 }
 TRANSLATIONS["pt_BR"].update({
+    "KWin unavailable, using the portal: {err}": "KWin indisponível, usando o portal: {err}",
     "Save fishing settings": "Salvar ajustes",
     "Fishing activity will appear here.": "A atividade da pesca aparecerá aqui.",
     "Next cast after {delay} s": "Próximo lançamento após {delay} s",
@@ -27176,7 +27177,9 @@ def fisch_locate(image, screen_height):
         for right in rights:
             if time.monotonic() >= deadline:
                 return best
-            rails = (g[:, left] < 42) & (g[:, right] < 42)
+            # O cenário pode ser tão escuro quanto as bordas. O núcleo
+            # quase preto identifica a moldura, não o fim do preenchimento.
+            rails = (g[:, left] < 25) & (g[:, right] < 25)
             if rails.sum() < minimum:
                 continue
             indices = np.flatnonzero(rails)
@@ -27197,13 +27200,40 @@ def fisch_locate(image, screen_height):
                 top = max(0, start - 2 * width) + int(green_rows[0])
                 if top >= end - 8:
                     continue
-                candidate = (x, top, int(right), min(end + 2, image.shape[0]))
+                bottom = fisch_meter_base(image, x, top, int(right), end)
+                if bottom is None:
+                    continue
+                candidate = (x, top, int(right), bottom)
                 if fisch_fill(image, candidate) is None:
                     continue
                 quality = len(run) * min(1, green_rows.size / 3)
                 if quality > score:
                     best, score = candidate, quality
     return best
+
+
+def fisch_meter_base(image, x, top, right, end):
+    """Encontra a última linha branca entre as bordas, mesmo sobre fundo escuro."""
+    np = _numpy()
+    width = right - x + 1
+    # A largura cresce com o zoom. Busque até além do degradê da moldura
+    # e descarte o cenário escuro que pode prolongá-la para baixo.
+    start = top + 4 * width
+    area = image[start:end + 2 * width + 3, x - 1:right + 1]
+    if not len(area):
+        return None
+    rails = (area[:, 0, 1] < 42) & (area[:, -1, 1] < 42)
+    inner = area[:, 1:-1]
+    low = inner.min(axis=2)
+    bright = (low >= 175) & (inner.max(axis=2) - low <= 55)
+    rows = np.flatnonzero(rails & (bright.mean(axis=1) >= .48))
+    if rows.size < 3:
+        return None
+    groups = np.split(rows, np.flatnonzero(np.diff(rows) > 3) + 1)
+    block = max(groups, key=len)
+    if len(block) < 3:
+        return None
+    return start + int(block[-1]) + 1
 
 
 def fisch_track(image, screen_height, previous):
@@ -27215,10 +27245,21 @@ def fisch_track(image, screen_height, previous):
     pad = max(12, 3 * (right - x))
     x0, y0 = max(0, x - pad), max(0, y - pad)
     local = fisch_locate(image[y0:bottom + pad, x0:right + pad], screen_height)
-    if local is None:
+    if local is not None:
+        l, t, r, b = local
+        # Um zoom rápido pode cortar a base no limite do recorte local.
+        if b < bottom + pad - 2:
+            return (x0 + l, y0 + t, x0 + r, y0 + b)
+    # Se a câmera deslocar a barra para fora da janela de rastreamento,
+    # procure na área inteira no mesmo quadro. Só reutilize uma leitura
+    # antiga quando ainda houver uma barra visível entre as duas bordas.
+    found = fisch_locate(image, screen_height)
+    if found is not None:
+        return found
+    sides = image[y:bottom, [x - 1, right], 1]
+    if (sides < 42).all(axis=1).mean() > .65 and fisch_fill(image, previous) is not None:
         return previous
-    l, t, r, b = local
-    return (x0 + l, y0 + t, x0 + r, y0 + b)
+    return None
 
 
 def fisch_fill(image, rect):
@@ -27366,6 +27407,83 @@ class FischPrecisionController:
         return self.hold
 
 
+class FischKWin:
+    """Captura sob demanda do Fisch. Uma conexão privada por sessão."""
+    def __init__(self, offset):
+        self.offset = offset
+        self.np = _numpy()
+        import dbus
+
+        self.dbus = dbus
+        self.bus = dbus.SessionBus(private=True)
+        try:
+            obj = self.bus.get_object("org.kde.KWin", "/org/kde/KWin/ScreenShot2")
+            self.iface = dbus.Interface(obj, "org.kde.KWin.ScreenShot2")
+            self.h, self.w = self.grab_screen().shape[:2]
+            # Confirme também a permissão para recortes antes do primeiro clique.
+            self.grab_region((0, 0, .01, .01))
+        except Exception:
+            self.close()
+            raise
+
+    def close(self):
+        self.bus.close()
+
+    def _grab(self, method, *args):
+        dbus, np = self.dbus, self.np
+        r, w = os.pipe()
+        chunks = []
+
+        def reader():
+            with os.fdopen(r, "rb", buffering=0) as f:
+                end = time.monotonic() + 3
+                while select.select([f], [], [], max(0, end - time.monotonic()))[0]:
+                    b = f.read(1 << 20)
+                    if not b:
+                        break
+                    chunks.append(b)
+
+        t = threading.Thread(target=reader, daemon=True)
+        t.start()
+        fd = dbus.types.UnixFd(w)    # UnixFd duplica o descritor
+        os.close(w)
+        opts = dbus.Dictionary(
+            {"include-cursor": dbus.Boolean(False, variant_level=1)}, signature="sv"
+        )
+        try:
+            meta = method(*args, opts, fd, timeout=2.0)
+        finally:
+            os.close(fd.take())       # fecha nossa ponta -> leitor recebe EOF
+            t.join(timeout=1)
+        if t.is_alive():
+            raise VisionError(_("No picture came from the screen."))
+
+        width, height, stride = int(meta["width"]), int(meta["height"]), int(meta["stride"])
+        try:
+            fmt = int(meta["format"])
+        except Exception:
+            fmt = 6
+        self.fmt = fmt
+        buf = b"".join(chunks)
+        if (fmt not in (4, 5, 6, 16, 17, 18) or width <= 0 or height <= 0
+                or stride < 4 * width or stride % 4 or len(buf) != height * stride):
+            raise VisionError(_("No picture came from the screen."))
+        a = np.frombuffer(buf, np.uint8).reshape(height, stride // 4, 4)[:, :width, :]
+        # QImage::Format: 4/5/6 = BGRA na memoria; 16/17/18 = RGBA na memoria
+        rgb = a[:, :, :3] if fmt in (16, 17, 18) else a[:, :, 2::-1]
+        return rgb
+
+    def grab_screen(self):
+        return self._grab(self.iface.CaptureActiveScreen)
+
+    def grab_region(self, region):
+        fx, fy, fw, fh = region
+        ox, oy = self.offset
+        x, y = ox + int(fx * self.w), oy + int(fy * self.h)
+        w, h = max(1, int(fw * self.w)), max(1, int(fh * self.h))
+        return self._grab(self.iface.CaptureArea, x, y, w, h)
+
+
 class FischInput:
     """Dispositivos do WayClick dedicados à sessão de pesca."""
     def __init__(self):
@@ -27398,6 +27516,8 @@ class FischRunner:
         self.cfg, self.screen, self.report = cfg, screen, report
         self.np = _numpy()
         self.last_rgb = None
+        self.kwin = None
+        self.swap_rb = False
 
     def log(self, text):
         self.report("log", text)
@@ -27415,6 +27535,9 @@ class FischRunner:
         raise VisionError(_("Share the game monitor or check its origin."))
 
     def grab_region(self, region):
+        if self.kwin is not None:
+            image = self.kwin.grab_region(region)
+            return image[:, :, ::-1] if self.swap_rb else image
         rgb = self.frame()
         # O portal devolve o último quadro enquanto o próximo não chega.
         # Evite medir velocidade zero repetidamente entre dois quadros.
@@ -27497,6 +27620,8 @@ class FischRunner:
         if fish is None:
             alt = self.find_fish(img[:, :, ::-1], tracking=tracking)          # e se R/B estiverem trocados?
             if alt is not None:
+                if self.kwin is not None:
+                    self.swap_rb = not self.swap_rb
                 fish = alt
         if r - l + 1 < self.cfg["bar_min_width"] and fish is None:
             return None
@@ -27630,7 +27755,31 @@ class FischRunner:
             inp.hold(False)
         return False
 
+    def run_desktop(self, stop, navigate, from_button, inputs=FischInput):
+        if stop.is_set():
+            return
+        if from_button:
+            self.phase(_("Switch to the game"))
+            if stop.wait(self.cfg["start_delay"]):
+                return
+        if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper().split(":"):
+            try:
+                self.kwin = FischKWin(self.cfg["screen_offset"])
+            except Exception as exc:  # inclui DBusException sem exigir dbus-python
+                self.log(_("KWin unavailable, using the portal: {err}", err=str(exc)))
+            else:
+                try:
+                    self.h, self.w = self.kwin.h, self.kwin.w
+                    self.log(f"KWin • {self.w} × {self.h}")
+                    self._fish(stop, navigate, inputs)
+                finally:
+                    self.kwin.close()
+                    self.kwin = None
+                return
+        self.run(stop, navigate, inputs)
+
     def run(self, stop, navigate, inputs=FischInput):
+        """Portal em outros desktops ou se o KWin recusar a captura."""
         if stop.is_set():
             return
         self.screen.acquire()
@@ -27647,38 +27796,43 @@ class FischRunner:
             if self.screen.state != "on":
                 raise VisionError(self.screen.error or _("The screen is not available."))
             self.h, self.w = self.frame().shape[:2]
-            self.log(f"{self.w} × {self.h}")
-            inp = inputs()
-            try:
-                self.phase(_("Switch to the game"))
-                if stop.wait(self.cfg["start_delay"]):
-                    return
-                self.frame()  # confirme o compartilhamento antes da primeira entrada
-                if self.cfg["nav_key_once"] and not navigate.is_set():
-                    inp.tap(43)  # KEY_BACKSLASH
-                    navigate.set()
-                fails = 0
-                while not stop.is_set() and self.cast(inp, stop):
-                    if self.shake(inp, stop):
-                        if not self.reel(inp, stop):
-                            if not stop.is_set():
-                                self.log(_("Reel timeout. Fishing paused."))
-                            return
-                        if stop.is_set():
-                            return
-                        fails = 0
-                        self.report("cycle", "")
-                        stop.wait(self.cfg["after_catch_wait"])
-                    elif not stop.is_set():
-                        fails += 1
-                        self.log(_("No reel bar ({n}/{limit})", n=fails,
-                                   limit=self.cfg["max_fails"]))
-                        if fails >= self.cfg["max_fails"]:
-                            return
-            finally:
-                inp.close()
+            self.log(f"Portal • {self.w} × {self.h}")
+            self._fish(stop, navigate, inputs)
         finally:
             self.screen.release()
+
+    def _fish(self, stop, navigate, inputs):
+        if stop.is_set():
+            return
+        inp = inputs()
+        try:
+            if stop.is_set():
+                return
+            if self.kwin is None:
+                self.frame()  # compartilhamento ainda disponível
+            if self.cfg["nav_key_once"] and not navigate.is_set():
+                inp.tap(43)  # KEY_BACKSLASH
+                navigate.set()
+            fails = 0
+            while not stop.is_set() and self.cast(inp, stop):
+                if self.shake(inp, stop):
+                    if not self.reel(inp, stop):
+                        if not stop.is_set():
+                            self.log(_("Reel timeout. Fishing paused."))
+                        return
+                    if stop.is_set():
+                        return
+                    fails = 0
+                    self.report("cycle", "")
+                    stop.wait(self.cfg["after_catch_wait"])
+                elif not stop.is_set():
+                    fails += 1
+                    self.log(_("No reel bar ({n}/{limit})", n=fails,
+                               limit=self.cfg["max_fails"]))
+                    if fails >= self.cfg["max_fails"]:
+                        return
+        finally:
+            inp.close()
 
 
 FISCH_FIELDS = {'Cast': {'cast_mode': 'Detection',
@@ -27968,7 +28122,7 @@ class FischPage(QWidget):
         col.addWidget(self.log, 1)
         row = QHBoxLayout()
         self.start = QPushButton()
-        self.start.clicked.connect(self.toggle)
+        self.start.clicked.connect(lambda: self.toggle(from_button=True))
         self.settings = QPushButton()
         self.settings.clicked.connect(self.edit)
         row.addWidget(self.start)
@@ -28059,7 +28213,7 @@ class FischPage(QWidget):
             self.retranslate()
             self.changed.emit()
 
-    def toggle(self):
+    def toggle(self, from_button=False):
         if self.running():
             self.stop.set()
             return
@@ -28075,17 +28229,19 @@ class FischPage(QWidget):
             return
         self.stop.clear()
         self.settings.setEnabled(False)
-        if self.host.isActiveWindow():
+        from_button = from_button or self.host.isActiveWindow()
+        if from_button:
             self.host.showMinimized()
-        self.worker = threading.Thread(target=self.run, daemon=True,
+        self.worker = threading.Thread(target=self.run, args=(from_button,), daemon=True,
                                        name="wayclick-fisch")
         self.retranslate()
         self.running_changed.emit()
         self.worker.start()
 
-    def run(self):
+    def run(self, from_button):
         try:
-            FischRunner(self.cfg, self.capture, self.event_ready.emit).run(self.stop, self.navigate)
+            runner = FischRunner(self.cfg, self.capture, self.event_ready.emit)
+            runner.run_desktop(self.stop, self.navigate, from_button)
         except Exception as exc:
             self.event_ready.emit("log", str(exc))
         finally:
