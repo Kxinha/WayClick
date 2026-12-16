@@ -7,6 +7,7 @@ janela de verdade (sem mostrar nada no desktop: QT_QPA_PLATFORM=offscreen).
         dbus-run-session -- python3 -B tests/t_sidenav.py
 """
 import json, os, shutil, sys, tempfile, time
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix="wctest-sidenav-")
@@ -284,8 +285,19 @@ pump()
 check("and the search follows the language",
       "Contas do Sober" in [t for t, hid, g in rows(w.tabs) if not hid])
 w.tabs.search.clear()
+with patch.object(a.QMessageBox, "about") as about:
+    w._about()
+check("About in Portuguese says whose project it is and who helped",
+      "Um projeto de" in about.call_args.args[2]
+      and "Com contribuições de" in about.call_args.args[2], about.call_args.args[2])
 a.LANG = "en_US"
 w.retranslate()
+with patch.object(a.QMessageBox, "about") as about:
+    w._about()
+check("About names the owner and links AltS2 as a contributor",
+      'A project by <a href="https://github.com/Kxinha">Kxinha</a>.' in about.call_args.args[2]
+      and 'With contributions from <a href="https://github.com/AltS2">AltS2</a>.'
+      in about.call_args.args[2], about.call_args.args[2])
 w.cleanup()
 
 code = h.finish()

@@ -18982,6 +18982,8 @@ TRANSLATIONS = {
         "could not grab the mouse": "não foi possível capturar o mouse",
         "Autoclicker for Wayland using /dev/uinput.":
             "Autoclicker para Wayland usando /dev/uinput.",
+        "A project by {owner}.": "Um projeto de {owner}.",
+        "With contributions from {names}.": "Com contribuições de {names}.",
         # ---- macros com atalho e importação do AutoHotkey (1.6.0) ----
         "Hotkeys": "Atalhos",
         "Enable hotkey macros": "Habilitar os macros com atalho",
@@ -30587,10 +30589,15 @@ class App(QWidget):
         self.retranslate()
 
     def _about(self):
+        owner = _("A project by {owner}.",
+                  owner='<a href="https://github.com/Kxinha">Kxinha</a>')
+        thanks = _("With contributions from {names}.",
+                   names='<a href="https://github.com/AltS2">AltS2</a>')
         QMessageBox.about(
             self, _("About"),
             f"<b>WayClick {VERSION}</b><br>"
             f"{_('Autoclicker for Wayland using /dev/uinput.')}<br><br>"
+            f"{owner}<br>{thanks}<br><br>"
             f'<a href="{HOMEPAGE}">{HOMEPAGE}</a>')
 
     @staticmethod
