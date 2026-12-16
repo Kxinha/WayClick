@@ -20551,8 +20551,6 @@ TRANSLATIONS["pt_BR"].update({
     'Reel detected after {sent} Enter presses.': 'Minigame detectado após {sent} Enter.',
     'Timed out after {sent} Enter presses.': 'Tempo esgotado após {sent} Enter.',
     'Sent Enter {sent} times. Waiting for the bar.': '{sent} Enter enviados. Aguardando a barra.',
-
-    'Cast': 'Lançamento',
     'Detection': 'Detecção',
     'Search area or bar (x, y, w, h)': 'Área de busca / barra · x, y, largura, altura',
     'Target height (0–1)': 'Altura desejada · fração de 0 a 1',
