@@ -6,7 +6,7 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.22.0
+Version:        1.22.1
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
@@ -77,6 +77,10 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Tue Dec 15 2026 Kxinha <noreply@github.com> - 1.22.1-1
+- Fisch by AltS2: reads only the meter or reel area straight from KWin on
+  KDE (portal elsewhere), finds the meter again after a camera zoom.
+
 * Tue Dec 15 2026 Kxinha <noreply@github.com> - 1.22.0-1
 - Games > Roblox > Fisch fishing macro by AltS2: cast by reading the
   meter, Shake with Enter, predictive reel bar control, F2/F3.
