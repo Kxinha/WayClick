@@ -48,15 +48,67 @@ check("reject the clicker shortcut", bool(dialog.note.text()) and not dialog.res
 dialog = a.FischSettings(page, page.cfg)
 check("all defaults editable", set(dialog.fields) == set(a.FISCH_DEFAULTS))
 dialog.save()
-check("all settings round trip", dialog.cfg == a.FISCH_DEFAULTS)
+check("all settings round trip", dialog.cfg == {**a.FISCH_DEFAULTS, **a.FISCH_EXTRA})
 dialog = a.FischSettings(page, page.cfg)
-dialog.fields["amoled"].setChecked(True)
+dialog.fields["theme"].setCurrentIndex(dialog.fields["theme"].findData("amoled"))
 dialog.fields["precision"].setChecked(False)
 dialog.save()
 page.cfg = dialog.cfg
 w._set_language("pt_BR")
 check("translated and saved", page.start.text() == "Iniciar pesca"
-      and w._cfg_state()["fisch"]["amoled"] and not page.cfg["precision"])
+      and w._cfg_state()["fisch"]["theme"] == "amoled" and not page.cfg["precision"])
+check("legacy AMOLED setting", a.normalize_fisch({"amoled": True})["theme"] == "amoled")
+check("preserve marked area", a.normalize_fisch({"cast_mode": "manual",
+      "cast_region": [.26, .12, .48, .76]})["cast_region"] == [.26, .12, .48, .76])
+page.infinite.setChecked(False)
+page.limit.setValue(3)
+check("session limit saved", not page.cfg["infinite"] and page.cfg["cycle_limit"] == 3)
+editor = a.FischPresetEditor(page)
+editor.name.setText("Coral")
+editor.set_area([.1, .2, .55, .12])
+editor.save()
+profile = a.FischRunner(page.cfg, None, lambda *_: None)
+check("custom track saved", page.cfg["rod"] == "custom:Coral"
+      and profile.reel_region() == [.1, .2, .55, .12])
+editor = a.FischPresetEditor(page, "custom:Coral")
+editor.reset_area.click()
+editor.save()
+check("custom track reset", "reel_region" not in page.cfg["presets"]["custom:Coral"])
+items = a.FischHotbarDialog(page)
+items.rows["2"][1].setChecked(True)
+items.save()
+page.update_log("item", "2")
+check("hotbar settings and counter saved", page.cfg["hotbar"]["slots"]["2"]["used"] == 1
+      and page.cfg["hotbar"]["slots"]["2"]["enabled"])
+
+
+def settle():
+    for _ in range(5):
+        app.processEvents()
+
+
+wrap_rows = (page.cycle_row, page.rod_row)
+w.show()
+w.resize(1100, 700)
+settle()
+check("Fisch rows stay on one line in a wide window",
+      not any(r.stacked for r in wrap_rows)
+      and all(r.right.y() == r.left.y() for r in wrap_rows))
+w.resize(470, 700)
+settle()
+check("and wrap instead of widening a narrow window", w.width() < 520
+      and all(r.stacked and r.right.y() > r.left.y()
+              and r.right.geometry().right() <= r.width() for r in wrap_rows), str(w.width()))
+w.resize(1100, 700)
+settle()
+check("and join again when it widens", not any(r.stacked for r in wrap_rows))
+w.hide()
+w._set_language("en_US")
+slots = a.FischHotbarDialog(page).findChild(a.QWidget, "slots").layout()
+heads = [slots.itemAtPosition(0, col).widget().caption.text() for col in range(7)]
+check("hotbar columns in English",
+      heads == ["Slot", "Enabled", "Minutes", "Seconds", "Limit", "Uses", "Reset"], str(heads))
+w._set_language("pt_BR")
 page.stop.clear()
 check("only fishing requests 60 FPS", page.capture.fps == 60 and a.SCREEN().fps == 10)
 page.update_log("cycle", "")
@@ -69,7 +121,7 @@ w.cleanup()
 a.LANG = "en_US"
 check("malformed settings fall back safely",
       a.normalize_fisch({"cast_region": [0, 1, 0, 2], "precision": "off",
-                         "key_toggle": "KEY_F3"}) == a.FISCH_DEFAULTS)
+                         "key_toggle": "KEY_F3"}) == {**a.FISCH_DEFAULTS, **a.FISCH_EXTRA})
 
 blank = np.full((480, 800, 3), 65, np.uint8)
 cast = blank.copy()
@@ -152,7 +204,7 @@ def report(kind, text):
 
 
 screen = Screen()
-cfg = dict(a.FISCH_DEFAULTS, start_delay=0, cast_target=.8, shake_start_delay=0,
+cfg = dict(a.FISCH_DEFAULTS, rod="normal", start_delay=0, cast_target=.8, shake_start_delay=0,
            reel_end_grace=.015, loop_sleep=.002, shake_timeout=.2, max_fails=1)
 runner = a.FischRunner(cfg, screen, report)
 track = runner.detect(narrow[381:417], tracking=True)
@@ -227,6 +279,35 @@ with patch.dict(os.environ, XDG_CURRENT_DESKTOP="KDE"):
         runner.run_desktop(stop, threading.Event(), True, Input)
         check("cancelling button delay opens no devices",
               wait.call_args.args == (cfg["start_delay"],) and not backend.called)
+
+pink = np.zeros((78, 400, 3), np.uint8)
+pink[18:59, 130:186] = [206, 180, 200]
+pink[7:69, 142:150] = a.FISCH_DEFAULTS["fish_rgb"]
+for rod in ("general", "merlin", "custom:Rose"):
+    config = dict(a.FISCH_DEFAULTS, rod=rod, presets={
+        "custom:Rose": {"rgb": [240, 240, 240], "end": [206, 180, 200], "tol": 4}})
+    result = a.FischRunner(config, None, report).detect(pink)
+    check("shrinking pink bar " + rod, result and result["fish_x"] == 145.5
+          and result["bar_r"] - result["bar_l"] == 55)
+
+hotbar = a.fisch_hotbar_defaults()
+hotbar["immediate"] = True
+hotbar["slots"]["2"].update(enabled=True, limit=1)
+hotbar["slots"]["3"].update(enabled=True, limit=1)
+events.clear()
+stop.clear()
+limited = a.FischRunner(dict(cfg, infinite=False, cycle_limit=2, hotbar=hotbar),
+                        screen, lambda kind, text: events.append((kind, text)))
+limited.kwin = object()
+with patch.object(limited, "cast", side_effect=[True, True, False]) as cast_action, patch.object(
+        limited, "shake", return_value=True), patch.object(limited, "reel", return_value=True), patch.object(
+        stop, "wait", return_value=False), patch.object(Input, "tap", lambda self, key, delay: events.append(key)):
+    limited._fish(stop, threading.Event(), Input)
+check("two items, then rod", [e for e in events if type(e) is int] == [3, 4, 2]
+      and events.count(("item", "2")) == events.count(("item", "3")) == 1
+      and [e for e in events if type(e) is bool] == [True, False, True, False])
+check("limit prevents another cast", cast_action.call_count == 2
+      and events.count(("cycle", "")) == 2 and events[-1] == "closed")
 
 tmp.cleanup()
 raise SystemExit(h.finish())

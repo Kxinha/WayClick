@@ -657,13 +657,24 @@ Mantenha o jogo visível e em foco. Pause antes de trocar de aplicativo,
 pois o macro envia cliques e teclas ao desktop.
 
 Em **Ajustes da pesca**, configure o lançamento, o envio de Enter, o
-controle da barra, os atalhos e o tema AMOLED. O perfil inicial usa
+controle da barra, os atalhos e os temas Azul, AMOLED ou Branco. O perfil inicial usa
 1920×1080 com precisão máxima ligada. Se a posição das barras mudar,
 marque o interior do medidor e a faixa horizontal completa em uma imagem
 ou captura temporizada. No modo automático, o Fisch acompanha a barra
 quando o zoom muda e prevê o pico pela velocidade de preenchimento. O ciclo
 termina após 0,3 s sem barra, com mais 0,1 s até o próximo lançamento.
 O contador registra ciclos concluídos, mesmo quando o peixe escapa.
+
+Selecione **Geral** para barras brancas ou rosadas que encolhem, **Normal**
+para a barra branca original ou **Merlin’s Staff** para a transição ao rosa.
+Em **Perfis**, salve as cores, a tolerância e uma área de pesca por vara.
+Para calibrar, abra uma imagem ou use o atalho de início quando a barra aparecer.
+Marque a faixa inteira, incluindo a altura da linha do peixe.
+
+Desmarque **Infinito** para limitar os ciclos de cada sessão. Em **Itens**,
+salve perfis com slot da vara, primeiro uso, atrasos, intervalos e limites.
+Entre ciclos, o macro equipa e clica nos itens pendentes e volta à vara.
+O contador registra cliques enviados. Confira a vara após uma interrupção.
 
 ### A aba Tower Defense
 
