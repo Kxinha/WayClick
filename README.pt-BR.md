@@ -649,16 +649,19 @@ aponte para a água e use **F2** para iniciar ou pausar. **F3** encerra a
 pesca sem fechar o WayClick. Sair da página interrompe a pesca e libera
 os atalhos. Pare outras automações que usem essas teclas antes de começar.
 
-Use as dependências dos passos de tela e compartilhe o monitor do jogo
-quando o sistema pedir. Deixe o jogo visível e em foco. Pause antes de
-trocar de aplicativo, pois o macro envia cliques e teclas ao desktop.
-A captura solicita até 60 quadros por segundo só durante a pesca.
+No KDE, com NumPy e dbus-python, o Fisch lê diretamente as regiões das
+barras pelo KWin. Se essa captura estiver indisponível, usa o portal dos
+passos de tela e solicita até 60 quadros por segundo. Compartilhe o monitor
+do jogo quando solicitado. O registro indica KWin ou Portal e a resolução.
+Mantenha o jogo visível e em foco. Pause antes de trocar de aplicativo,
+pois o macro envia cliques e teclas ao desktop.
 
 Em **Ajustes da pesca**, configure o lançamento, o envio de Enter, o
 controle da barra, os atalhos e o tema AMOLED. O perfil inicial usa
 1920×1080 com precisão máxima ligada. Se a posição das barras mudar,
 marque o interior do medidor e a faixa horizontal completa em uma imagem
-ou captura temporizada. O lançamento automático prevê o pico. O ciclo
+ou captura temporizada. No modo automático, o Fisch acompanha a barra
+quando o zoom muda e prevê o pico pela velocidade de preenchimento. O ciclo
 termina após 0,3 s sem barra, com mais 0,1 s até o próximo lançamento.
 O contador registra ciclos concluídos, mesmo quando o peixe escapa.
 

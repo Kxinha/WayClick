@@ -636,16 +636,19 @@ the water and press **F2** to start or pause. **F3** stops fishing without
 quitting WayClick. Leaving the page stops fishing and gives the hotkeys back
 to the other tools. Stop any other automation using these keys first.
 
-Use the [screen steps](#screen-steps) dependencies and share the monitor
-showing the game when prompted. Keep the game visible and focused. Pause
-before switching applications. The macro uses the desktop mouse and keyboard.
-It asks for up to 60 frames per second for fishing only.
+On KDE with NumPy and dbus-python, Fisch captures the meter and reel
+regions directly through KWin. When unavailable, it uses the
+[screen steps](#screen-steps) portal and requests up to 60 frames per second.
+Share the game monitor when prompted. The log shows KWin or Portal and
+the resolution. Keep the game visible and focused. Pause before switching
+applications. The macro uses the desktop mouse and keyboard.
 
 **Fishing settings** includes meter detection, Enter timing, reel tracking,
 shortcuts and a black AMOLED theme. The defaults target a 1920×1080 desktop
 with maximum precision enabled. If the layout differs, select the meter
 interior and the full horizontal track from a screenshot or timed capture.
-Automatic casting predicts the peak. A cycle ends after the reel bar has
+Automatic casting tracks the meter as the camera zoom changes and predicts
+the peak from the fill rate. A cycle ends after the reel bar has
 been gone for 0.3 s, followed by a 0.1 s delay before the next cast.
 The counter records completed cycles, including unsuccessful catches.
 
