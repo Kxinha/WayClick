@@ -644,13 +644,24 @@ the resolution. Keep the game visible and focused. Pause before switching
 applications. The macro uses the desktop mouse and keyboard.
 
 **Fishing settings** includes meter detection, Enter timing, reel tracking,
-shortcuts and a black AMOLED theme. The defaults target a 1920×1080 desktop
+shortcuts and Blue, AMOLED or White themes. The defaults target a 1920×1080 desktop
 with maximum precision enabled. If the layout differs, select the meter
 interior and the full horizontal track from a screenshot or timed capture.
 Automatic casting tracks the meter as the camera zoom changes and predicts
 the peak from the fill rate. A cycle ends after the reel bar has
 been gone for 0.3 s, followed by a 0.1 s delay before the next cast.
 The counter records completed cycles, including unsuccessful catches.
+
+Select **General** for white or shrinking pink bars, **Normal** for the original
+white bar or **Merlin’s Staff** for pink transitions. **Presets** lets you save
+a color range, tolerance and optional track area per rod. To calibrate, open
+a screenshot or use the start shortcut when the horizontal bar appears.
+Select the entire track, including the full height of the fish marker.
+
+Uncheck **Infinite** to set a limit for each start. **Items** stores hotbar
+profiles, rod slot, first use, delays, intervals and usage limits. Due items
+are equipped and clicked between cycles, then the rod is re-equipped. Counters
+record clicks sent, not inventory changes. Check the rod after an interruption.
 
 ### The Tower Defense tab
 
