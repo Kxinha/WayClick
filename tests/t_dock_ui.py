@@ -601,7 +601,7 @@ DOCK_TAB = names.index("Dock") if "Dock" in names else -1
 check("the window has a Dock page, before Tower Defense and the Sober "
       "accounts", DOCK_TAB >= 0
       and names[DOCK_TAB + 1:] == ["Tower Defense", "Sober accounts",
-                                  "Crosshair", "Recoil"],
+                                  "Crosshair", "Recoil", "Roblox"],
       str(names))
 check("the engine plays Dock macros in it", w.engine.dock is dock)
 check("size and game come from the settings",
