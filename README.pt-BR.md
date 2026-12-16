@@ -194,7 +194,7 @@ wayclick --version
 As páginas ficam numa barra lateral à esquerda, em dois grupos, como nas
 Configurações do Sistema. **Automação** tem **Clique**, **Teclado**,
 **Atalhos**, **Janela** e **Acionamento**, e **Jogos** tem **Doca**, **Tower
-Defense** e **Contas do Sober**. **Atalhos** guarda os macros estilo
+Defense**, **Contas do Sober**, **Mira**, **Recoil** e **Roblox**. **Atalhos** guarda os macros estilo
 AutoHotkey, que rodam nos próprios atalhos e não precisam do Iniciar.
 **Clique**, **Teclado** e **Janela** são as três coisas que o Iniciar
 executa. Cada uma tem sua caixa de habilitar, e o nome dela na barra ganha um
@@ -641,6 +641,26 @@ ao abrir, então o link de um macro da Doca não é aberto enquanto uma conta
 está aberta na Doca, e a Doca avisa. A Doca precisa de
 uma sessão Wayland do Plasma (`kwin_wayland`) e do `dbus-daemon`, que vêm
 com o Plasma.
+
+### Fisch (Roblox)
+
+Abra **Jogos → Roblox → Fisch** e mantenha essa página selecionada. Equipe a vara,
+aponte para a água e use **F2** para iniciar ou pausar. **F3** encerra a
+pesca sem fechar o WayClick. Sair da página interrompe a pesca e libera
+os atalhos. Pare outras automações que usem essas teclas antes de começar.
+
+Use as dependências dos passos de tela e compartilhe o monitor do jogo
+quando o sistema pedir. Deixe o jogo visível e em foco. Pause antes de
+trocar de aplicativo, pois o macro envia cliques e teclas ao desktop.
+A captura solicita até 60 quadros por segundo só durante a pesca.
+
+Em **Ajustes da pesca**, configure o lançamento, o envio de Enter, o
+controle da barra, os atalhos e o tema AMOLED. O perfil inicial usa
+1920×1080 com precisão máxima ligada. Se a posição das barras mudar,
+marque o interior do medidor e a faixa horizontal completa em uma imagem
+ou captura temporizada. O lançamento automático prevê o pico. O ciclo
+termina após 0,3 s sem barra, com mais 0,1 s até o próximo lançamento.
+O contador registra ciclos concluídos, mesmo quando o peixe escapa.
 
 ### A aba Tower Defense
 
