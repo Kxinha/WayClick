@@ -652,11 +652,17 @@ the peak from the fill rate. A cycle ends after the reel bar has
 been gone for 0.3 s, followed by a 0.1 s delay before the next cast.
 The counter records completed cycles, including unsuccessful catches.
 
-Select **General** for white or shrinking pink bars, **Normal** for the original
-white bar or **Merlin’s Staff** for pink transitions. **Presets** lets you save
-a color range, tolerance and optional track area per rod. To calibrate, open
-a screenshot or use the start shortcut when the horizontal bar appears.
-Select the entire track, including the full height of the fish marker.
+**General** looks for white and pink bars as well as decorated skins, using
+the edges of the bar and fish marker. **Normal** tracks white bars and
+**Merlin’s Staff** follows pink transitions. In **Presets**, use **Test image**
+to check the detected edges and sample colors. You can set a separate marker
+tolerance and calibrate the entire track, including the marker height.
+Existing color presets keep their behavior until you enable shape detection.
+
+Active time and cycles per minute exclude pauses and the initial countdown.
+Reset clears these metrics without changing the session limit. If a cast
+appears to fail, Fisch checks for a late minigame before trying again.
+Repeated failures stop the session at the configured limit.
 
 Uncheck **Infinite** to set a limit for each start. **Items** stores hotbar
 profiles, rod slot, first use, delays, intervals and usage limits. Due items
