@@ -309,5 +309,52 @@ check("two items, then rod", [e for e in events if type(e) is int] == [3, 4, 2]
 check("limit prevents another cast", cast_action.call_count == 2
       and events.count(("cycle", "")) == 2 and events[-1] == "closed")
 
+# The band fades into the track. The marker is outside the moving bar.
+metal = np.full((106, 806, 3), 15, np.uint8)
+gradient = np.interp(np.arange(48), [0, 3, 8, 20, 33, 47], [100, 105, 85, 135, 72, 15])
+metal[30:78, 230:570] = gradient[:, None, None]
+general = a.FischRunner(dict(cfg, rod="general"), None, report)
+check("metallic reflection alone is not a fish", general.detect(metal) is None)
+metal[15:91, 666:674] = 195
+editor = a.FischPresetEditor(page)
+editor.custom_marker.setChecked(True)
+editor.marker_tol.setValue(7)
+preview = a.FischSkinPreview(editor, metal)
+for label, result in [("general", general.detect(metal)), ("preview", preview.result)]:
+    check("metallic bar and independent marker " + label, result
+          and abs(result["bar_c"] - 400) < 3 and abs(result["fish_x"] - 670) < 2)
+preview.close()
+preset = editor.values()
+a.fisch_validate_presets({"custom:Metal": preset})
+check("shape and marker settings", preset["shapes"] and preset["fish_tol"] == 7)
+check("legacy color-only preset", general.detect_preset(
+    metal, dict(rgb=[241]*3, end=None, tol=10)) is None)
+check("fullscreen extension respects calibration",
+      general.capture_region()[3] > general.reel_region()[3]
+      and general.preset_region(dict(preset, reel_region=[.1,.2,.5,.12])) == [.1,.2,.5,.12])
+
+page.clear_count()
+with patch.object(a.time, "monotonic", return_value=160.):
+    page.update_log("started", "100")
+    page.update_log("cycle", "")
+    page.done()
+check("active time and rate", "00:01:00" in page.stats.text()
+      and "1.00" in page.stats.text().replace(",", "."))
+page.clear_count()
+check("reset clears time and rate", not page.active_seconds and not page.cycles)
+
+events.clear()
+stop.clear()
+late = a.FischRunner(dict(cfg, max_fails=2, infinite=False, cycle_limit=2),
+                     None, lambda k, v: events.append(k))
+late.kwin = object()
+with patch.object(late, "cast", side_effect=[True, a.FISCH_NO_RISE]) as launch, patch.object(
+        late, "shake", return_value=True) as shake, patch.object(
+        late, "reel", return_value=True), patch.object(
+        late, "grab_region", return_value=reel[381:417]), patch.object(stop, "wait", return_value=False):
+    late._fish(stop, threading.Event(), Input)
+check("resume late minigame without another cast or long shake",
+      events.count("cycle") == 2 and launch.call_count == 2 and shake.call_count == 1)
+
 tmp.cleanup()
 raise SystemExit(h.finish())

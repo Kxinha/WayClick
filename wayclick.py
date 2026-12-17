@@ -27093,6 +27093,44 @@ CFG = os.path.join(XDG_CONFIG, "wayclick.json")
 
 # ----------------------------------------------------- Fisch (Roblox) ----
 FISCH_ENGLISH = {
+    'tempo fixo': 'fixed time',
+    'Lançamento': 'Cast',
+    'Recolhimento': 'Reeling',
+    'Testar imagem': 'Test image',
+    'Voltar': 'Back',
+    'Reconhecer skins pelos contornos': 'Detect skins by shape',
+    'Personalizar a cor do marcador': 'Use a custom marker color',
+    'Com contornos ativados, as cores são usadas como alternativa. Desative os contornos para exigir as cores escolhidas.': 'With shape detection on, colors are a fallback. Turn it off to require the selected colors.',
+    'Área larga demais para uma barra marcada. Usando busca automática.': 'Selected bar is too wide. Using automatic detection.',
+    'limite de segurança': 'safety limit',
+    'Verificando lançamento': 'Checking cast',
+    'Merlin’s Staff • acompanhando a barra branca ou rosa.': 'Merlin’s Staff • tracking the white or pink bar.',
+    'Precisão máxima • acompanhando a velocidade do peixe e da barra.': 'Maximum precision • tracking fish and bar speed.',
+    'Clique na imagem para escolher': 'Click the image to pick',
+    'Cor do marcador': 'Marker color',
+    'Verde marca os limites da barra. Rosa marca o peixe.': 'Green marks the bar edges. Pink marks the fish.',
+    'Par não encontrado. Confira a área, as cores e a tolerância.': 'Bar and fish not found together. Check the area, colors and tolerance.',
+    'Tolerância do marcador': 'Marker tolerance',
+    'Geral • detecção por cores e contornos da barra e do peixe.': 'General • detecting bar and fish by color and shape.',
+    'Fim do ciclo': 'End of cycle',
+    'tempo ativo': 'active time',
+    'ciclos/min': 'cycles/min',
+    'tempo reserva • sem subida detectada': 'fallback time • no rise detected',
+    'Soltei em {:.3f} s • {}': 'Released after {:.3f} s • {}',
+    'Lançamento incerto. Verificação de até {:g} s.': 'Unconfirmed cast. Checking for up to {:g} s.',
+    'Tempo de recolhimento esgotado.': 'Reeling timed out.',
+    'cor detectada': 'color detected',
+    'Minigame detectado após {} Enter.': 'Minigame detected after {} Enter presses.',
+    'Tempo esgotado após {} Enter.': 'Timed out after {} Enter presses.',
+    'Minigame encontrado. Retomando sem lançar.': 'Minigame found. Resuming without recasting.',
+    'Limite de falhas. Confira a área e a navegação do Roblox.': 'Failure limit reached. Check the area and Roblox navigation.',
+    'pico previsto pela subida • maior leitura {:.1%}': 'peak predicted from rising charge • highest reading {:.1%}',
+    '{} Enter enviados. Aguardando a barra.': '{} Enter presses sent. Waiting for the bar.',
+    'Peixe e barra imóveis por 8 s.': 'Fish and bar stationary for 8 s.',
+    'Sem subida após a pesca. Vou verificar a tela e tentar de novo.': 'No meter rise after fishing. Checking the screen before retrying.',
+    'Recuperando pesca • falha {}/{}': 'Recovering • failure {}/{}',
+    'alvo atingido • {:.1%}': 'target reached • {:.1%}',
+    'pico previsto • última leitura {:.1%}': 'predicted peak • last reading {:.1%}',
     'Área da pesca': 'Catching area',
     'Calibrar pesca': 'Calibrate catch',
     'Usar padrão': 'Use default',
@@ -27168,6 +27206,21 @@ FISCH_ENGLISH = {
 }
 
 FISCH_TIPS = {
+    "skin_shapes": (
+        "Procura os limites da barra e o desenho vertical do peixe mesmo em degradês. Se não encontrar os dois, tenta as cores do perfil.",
+        "Finds the bar edges and vertical fish marker even on gradients. If either is missing, it tries the preset colors."),
+    "skin_tol": (
+        "Aceita variações na cor do marcador, independentemente da barra. Aumente aos poucos para evitar confundir o cenário com o peixe.",
+        "Allows marker color variations independently of the bar. Raise gradually to avoid matching scenery."),
+    "skin_marker": (
+        "Escolha a cor da linha ou símbolo vertical do peixe para a busca por cor. Sem esta opção, vale a cor de Visão.",
+        "Pick the vertical fish line or symbol color for color matching. Otherwise the Vision color is used."),
+    "skin_test": (
+        "Teste uma captura da tela ou um recorte largo da faixa sem iniciar o macro. Clique na prévia para copiar cores. Salve o perfil para manter as mudanças.",
+        "Test a screenshot or wide track crop without starting the macro. Click the preview to sample colors. Save the preset to keep changes."),
+    "stats": (
+        "A média divide os ciclos concluídos pelos minutos ativos, sem contar a espera inicial e as pausas. Um ciclo pode terminar mesmo se o peixe escapar.",
+        "The average divides completed cycles by active minutes, excluding the start delay and pauses. A cycle can end even if the fish escapes."),
     "preset_region": (
         "Marque a faixa inteira onde o peixe se move, incluindo a altura da linha cinza. Use uma captura da tela inteira. Usar padrão volta à área de Visão.",
         "Mark the full track the fish moves along, including the height of the gray line. Use a full-screen screenshot. Use default restores the Vision area."),
@@ -27211,8 +27264,8 @@ FISCH_TIPS = {
         "Pausa entre os Enters do Shake. Um número menor envia mais rápido. Aumente se o jogo estiver ignorando teclas.",
         "Pause between Enter presses during Shake. Smaller values press faster. Increase it if the game misses presses."),
     "shake_timeout": (
-        "Por quanto tempo insistir no Shake contínuo. Se a barra não aparecer, o macro tenta lançar de novo ou pausa ao atingir o limite de falhas.",
-        "How long to keep trying in continuous Shake mode. If the bar does not appear, the macro retries or pauses at the failure limit."),
+        "Por quanto tempo insistir no Shake contínuo. Um lançamento incerto tem até 2,5 s de verificação. Sem subida após uma pesca, a primeira repetição é rápida.",
+        "How long to keep trying in continuous Shake mode. Unconfirmed casts get up to 2.5 s. If the meter never rises after a catch, the first retry is faster."),
     "shake_presses": (
         "Máximo de Enters no modo de quantidade fixa. Se o minigame começar antes, o envio para na hora.",
         "Maximum Enter presses in fixed count mode. Presses stop sooner if the minigame starts."),
@@ -27274,8 +27327,8 @@ FISCH_TIPS = {
         "Quanto tempo manter o clique se a barra sumir por um instante. Na precisão máxima, a espera é limitada a 0,085 s.",
         "How long to keep holding when the bar briefly disappears. Maximum precision caps this wait at 0.085 s."),
     "reel_timeout": (
-        "Tempo máximo para uma única pesca. Se o minigame demorar mais, o macro solta o clique e pausa.",
-        "Time limit for one catch. If the minigame lasts longer, the macro releases the mouse and pauses."),
+        "Tempo máximo para uma única pesca. Ao atingir o limite, o macro solta o clique e verifica se deve retomar ou lançar de novo.",
+        "Time limit for one catch. At the limit, the macro releases the mouse and checks whether to resume or recast."),
     "language": (
         "Muda o idioma dos menus, das dicas e das novas mensagens do registro ao salvar.",
         "Changes the language of menus, tips and new log messages when you save."),
@@ -27295,11 +27348,11 @@ FISCH_TIPS = {
         "Por quanto tempo a barra precisa ficar ausente para a pesca terminar. Aumente se o macro encerrar a pesca durante uma falha breve de leitura.",
         "How long the bar must stay missing before a catch ends. Increase it if a brief missed reading ends a catch too early."),
     "after_catch_wait": (
-        "Pausa extra depois de confirmar o fim da pesca, antes de verificar os itens e lançar de novo. Não inclui o tempo de usar itens.",
-        "Extra pause after a catch ends, before checking items and casting again. Time spent using items is separate."),
+        "Pausa extra depois de confirmar o fim da pesca, antes de verificar os itens e lançar de novo. Use 0 para lançar assim que a pesca terminar e os itens pendentes forem usados.",
+        "Extra pause after a catch ends, before checking items and casting again. Use 0 to cast as soon as the catch ends and any due items have been used."),
     "max_fails": (
-        "Quantas tentativas seguidas sem encontrar o minigame fazem o macro pausar. Uma pesca concluída reinicia essa contagem.",
-        "How many consecutive attempts without finding the minigame cause a pause. A completed catch resets this count."),
+        "Quantas falhas seguidas de lançamento, leitura ou recolhimento fazem o macro pausar. Uma pesca concluída reinicia essa contagem.",
+        "How many consecutive cast, capture or reeling failures cause a pause. A completed catch resets this count."),
     "mark_cast": (
         "Abra uma captura e arraste sobre o interior da barra vertical. Para detectar por cor, selecione somente a região do alvo.",
         "Open a screenshot and drag over the inside of the vertical meter. For color detection, select only the target area."),
@@ -27313,11 +27366,11 @@ FISCH_TIPS = {
         "Continua pescando sem limite de ciclos. Você ainda pode pausar pelo atalho e os limites de segurança continuam valendo.",
         "Keeps fishing without a cycle limit. You can still pause with the shortcut and safety limits remain active."),
     "reset": (
-        "Zera o total mostrado na janela. Não muda o limite da sessão nem os contadores de itens.",
-        "Clears the displayed total. The session limit and item counters stay unchanged."),
+        "Zera os ciclos exibidos, o tempo ativo e a média. O limite da sessão e os contadores de itens continuam iguais.",
+        "Resets the displayed cycles, active time and average. The session limit and item counters stay unchanged."),
     "rod": (
-        "Escolha como reconhecer a barra. Normal procura branco, Merlin aceita branco e rosa e Geral combina os dois. Selecione um perfil próprio para outras cores.",
-        "Choose how to find the bar. Normal looks for white, Merlin accepts white and pink, and General combines both. Use a custom preset for other colors."),
+        "Normal procura branco, Merlin aceita branco e rosa e Geral também reconhece skins pelos contornos da barra e do peixe.",
+        "Normal looks for white, Merlin accepts white and pink, and General also recognizes skins by the shape of the bar and fish marker."),
     "presets": (
         "Crie um perfil com a cor da sua barra. No menu de perfis personalizados, você pode editar ou excluir as varas que criou.",
         "Create a preset for your bar color. Use the custom rod presets menu to edit or delete rods you created."),
@@ -27821,6 +27874,10 @@ class FischPrecisionController:
         return self.hold
 
 
+class FischCaptureError(VisionError):
+    pass
+
+
 class FischKWin:
     """Captura sob demanda do Fisch. Uma conexão privada por sessão."""
     def __init__(self, offset):
@@ -27866,6 +27923,8 @@ class FischKWin:
         )
         try:
             meta = method(*args, opts, fd, timeout=2.0)
+        except dbus.DBusException as exc:
+            raise FischCaptureError(str(exc)) from exc
         finally:
             os.close(fd.take())       # fecha nossa ponta -> leitor recebe EOF
             t.join(timeout=1)
@@ -27925,6 +27984,10 @@ class FischInput:
             self.mouse.close()
 
 
+FISCH_NO_RISE = object()
+FISCH_UNCONFIRMED = object()
+
+
 class FischRunner:
     def __init__(self, cfg, screen, report):
         self.cfg, self.screen, self.report = {**copy.deepcopy(FISCH_EXTRA), **cfg}, screen, report
@@ -27950,7 +28013,10 @@ class FischRunner:
 
     def grab_region(self, region):
         if self.kwin is not None:
-            image = self.kwin.grab_region(region)
+            try:
+                image = self.kwin.grab_region(region)
+            except (VisionError, OSError, KeyError, ValueError) as exc:
+                raise FischCaptureError(str(exc)) from exc
             return image[:, :, ::-1] if self.swap_rb else image
         rgb = self.frame()
         # O portal devolve o último quadro enquanto o próximo não chega.
@@ -27966,16 +28032,190 @@ class FischRunner:
         x, y = int(x * self.w), int(y * self.h)
         return rgb[y:y + max(1, int(h * self.h)), x:x + max(1, int(w * self.w))]
 
+    def _contrast(self, diff):
+        red, green, blue = self.np.abs(diff).transpose(2, 0, 1)
+        return self.np.maximum(self.np.maximum(red, green), blue)
+
+    def _rails(self, strong):
+        """Segmentos horizontais. Tolera a lacuna de uma linha ou de uma espada."""
+        width = strong.shape[1]
+        gap = min(56, max(16, width // 18))
+        # Descarte cedo as linhas sem nenhum segmento de cinco pixels.
+        pairs = strong[:, 1:] & strong[:, :-1]
+        runs = pairs[:, :-3] & pairs[:, 2:-1] & strong[:, 4:]
+        rows = self.np.flatnonzero(runs.any(1) & (strong.sum(1) >= max(16, width // 45)))
+        lines = []
+        for y in rows:
+            row = strong[y]
+            cuts = self.np.flatnonzero(row[1:] != row[:-1]) + 1
+            if row[0]:
+                cuts = self.np.insert(cuts, 0, 0)
+            if row[-1]:
+                cuts = self.np.append(cuts, width)
+            left = right = 0
+            for a, b in zip(cuts[::2].tolist(), cuts[1::2].tolist()):
+                if b - a < 5:
+                    continue
+                if right and (a - right <= 3 or (a - right <= gap and min(b-a, right-left) >= 12)):
+                    right = b
+                else:
+                    if right - left >= 14:
+                        lines.append((int(y)+1, left, right))
+                    left, right = a, b
+            if right - left >= 14:
+                lines.append((int(y)+1, left, right))
+            if len(lines) > 240:  # Não combinar milhares de bordas de um cenário ruidoso.
+                return []
+        return lines
+
+    def _boxes(self, strong):
+        """Pareia topo e base e separa a barra móvel do trilho mais longo."""
+        h, w = strong.shape
+        lines = self._rails(strong)
+        if not lines:
+            return []
+        y, x1, x2 = self.np.array(lines).T
+        height = y[None, :] - y[:, None]
+        i, j = self.np.nonzero((height >= 15) & (height <= min(90, h-2))
+                          & (abs(x1[:, None]-x1) <= 10) & (abs(x2[:, None]-x2) <= 10))
+        if not len(i) or len(i) > 900:
+            return []
+        top, bottom = y[i], y[j]
+        left, right = (x1[i]+x1[j])//2, (x2[i]+x2[j])//2
+        center = (top+bottom)*.5
+        size = bottom-top
+        # O trilho pode estar interrompido pela barra, por desenhos ou pelo brilho.
+        near = abs(center[:, None]-center) < self.np.maximum(4, size*.13)[:, None]
+        start = self.np.where(near, left, w).min(1)
+        end = self.np.where(near, right, 0).max(1)
+        distance = abs(center[:, None]-y)
+        aligned = ((distance >= size[:, None]*.20) & (distance <= size[:, None]*.95)
+                   & (x2-x1 > max(38, w*.065)))
+        start = self.np.minimum(start, self.np.where(aligned, x1, w).min(1))
+        end = self.np.maximum(end, self.np.where(aligned, x2, 0).max(1))
+        # Se a barra encostar na ponta do trilho, resta apenas um segmento
+        # vizinho. A barra se projeta acima e abaixo desse segmento mais fino.
+        shorter = near & (size[None, :] <= size[:, None] - 3)
+        at_left = (shorter & (abs(left[None, :]-right[:, None]) <= 8)).any(1)
+        at_right = (shorter & (abs(right[None, :]-left[:, None]) <= 8)).any(1)
+        valid = ((end-start >= .4*w) & (right-left < .93*(end-start))
+                 & (right-left >= self.np.maximum(max(18, w*.025), size*.55))
+                 & ((left >= start+6) | at_left) & ((right <= end-6) | at_right)
+                 & (left >= 6) & (right <= w-6))
+        return self.np.stack((left, top, right, bottom, start, end), axis=1)[valid].tolist()
+
+    def _marker(self, edges, box):
+        """Procura contornos verticais que atravessam e ultrapassam a barra."""
+        left, top, right, bottom, start, end = box
+        height = bottom-top
+        pad = max(4, height//6)
+        strip = edges[max(0, top-pad):bottom+pad]
+        inside = edges[top:bottom].sum(0)
+        total = strip.sum(0)
+        strength = total / len(strip)
+        outside = (total-inside) / max(1, len(strip)-height)
+        xs = self.np.flatnonzero((strength > .57) & (inside > height*.56) & (outside > .33)) + 1
+        # A linha pode ocultar uma extremidade do trilho.
+        xs = xs[(xs > start-18) & (xs < end+18)]
+        markers = []
+        gaps = self.np.flatnonzero(self.np.diff(xs) > max(9, round(height*.31))) + 1
+        for group in self.np.split(xs, gaps):
+            if len(group) < 2 or not 4 <= group[-1]-group[0] <= 1.3*height:
+                continue
+            center = (int(group[0])+int(group[-1])+1)/2
+            # Nas pontas, exija duas bordas distintas para descartar a moldura.
+            if min(abs(center-x) for x in (left, right, start, end)) < 10 and self.np.diff(group).max() < 3:
+                continue
+            markers.append(((strength[group-1]+outside[group-1]).mean(), center))
+        return max(markers)[1] if markers else None
+
+    def _metallic(self, rgb, dy):
+        """Faixa com reflexo horizontal e base que se funde com o trilho."""
+        # Uma crista larga em luminosidade, clara também antes do pico.
+        g = rgb[:, ::3, 1]
+        peak = g[6:-10]
+        ridge = ((peak > g[:-16]+5) & (peak > g[16:]+12)
+                 & (g[3:-13] > g[16:]+8) & (g[:-16] > 50) & (peak > 65))
+        i = int(ridge.sum(1).argmax())
+        xs = self.np.flatnonzero(ridge[i])*3
+        if len(xs) < 22:
+            return None
+        y = i+6
+        edges = None
+        for group in self.np.split(xs, self.np.flatnonzero(self.np.diff(xs) > 21)+1):
+            if len(group) < 22 or len(group)*3 < .78*(group[-1]-group[0]):
+                continue
+            left, right = int(group[0]), int(group[-1])+1
+            if left < 10 or right > rgb.shape[1]-10 or y < 13:
+                continue
+            # Localize o topo pela transição mais forte. O reflexo fica
+            # aproximadamente a 42% da altura, mesmo em outra escala.
+            start = max(0, y-35)
+            rows = (dy[start:y-9, left:right:3] > 36).mean(1)
+            if rows.max() < .75:
+                continue
+            top = start+int(rows.argmax())+1
+            bottom = top+round((y-top)*2.4)
+            if bottom+3 >= len(rgb):
+                continue
+            if edges is None:
+                edges = self._contrast(rgb[:, 2:] - rgb[:, :-2]) > 18
+            sides = edges[top+3:bottom-3].mean(0)
+            if min(sides[x-10:x+9].max() for x in (left, right)) < .48:
+                continue
+            fish = self._marker(edges, (left, top, right, bottom, 0, rgb.shape[1]))
+            if fish is not None:
+                return dict(bar_l=left, bar_r=right-1, bar_c=(left+right-1)/2, fish_x=fish)
+        return None
+
+    def detect_skin(self, img):
+        if img.shape[0] < 20 or img.shape[1] < 50:
+            return None
+        rgb = img.astype(self.np.int16)
+        dy = self._contrast(rgb[2:] - rgb[:-2])
+        metallic = self._metallic(rgb, dy)
+        if metallic is not None:
+            return metallic
+        edges = None
+        # O segundo contraste separa decorações que se fundem com a barra.
+        for threshold in (22, 50):
+            strong = dy > threshold
+            boxes = self._boxes(strong)
+            if not boxes:
+                continue
+            if edges is None:
+                edges = self._contrast(rgb[:, 2:] - rgb[:, :-2]) > 18
+            candidates = []
+            for box in boxes:
+                left, top, right, bottom = box[:4]
+                support = min(edges[top+2:bottom-2, x-6:x+5].mean(0).max() for x in (left, right))
+                if support < .55:
+                    continue
+                strength = min(strong[y-1, left:right].mean() for y in (top, bottom))
+                if strength < .56:
+                    continue
+                score = 10*strength + 4*support + min(1, (right-left)/200) + min(2, (bottom-top)/18)
+                candidates.append((score, box))
+            for _, box in sorted(candidates, reverse=True)[:8]:
+                fish = self._marker(edges, box)
+                if fish is not None:
+                    left, _, right = box[:3]
+                    return dict(bar_l=left, bar_r=right-1, bar_c=(left+right-1)/2, fish_x=fish)
+        return None
+
     def mask_rgb(self, img, rgb, tol):
-        diff = self.np.abs(img.astype(self.np.int16) - self.np.array(rgb, self.np.int16))
-        return (diff <= tol).all(axis=2)
+        # Comparação por canal evita uma redução por pixel em cada quadro.
+        red, green, blue = img.astype(self.np.int16).transpose(2, 0, 1)
+        return ((self.np.abs(red-rgb[0]) <= tol) & (self.np.abs(green-rgb[1]) <= tol)
+                & (self.np.abs(blue-rgb[2]) <= tol))
 
     def mask_bar(self, img):
         """Pixels claros e neutros (a barra branca)."""
-        a = img.astype(self.np.int16)
-        return (a.min(axis=2) >= self.cfg["bar_min_value"]) & (
-            (a.max(axis=2) - a.min(axis=2)) <= self.cfg["bar_max_spread"]
-        )
+        r, g, b = img.transpose(2, 0, 1)
+        dark = self.np.minimum(self.np.minimum(r, g), b)
+        bright = self.np.maximum(self.np.maximum(r, g), b)
+        return (dark >= self.cfg["bar_min_value"]) & (bright-dark <= self.cfg["bar_max_spread"])
+
 
     def _runs(self, idx, gap):
         """Agrupa indices ordenados em trechos, tolerando lacunas <= gap."""
@@ -28042,12 +28282,15 @@ class FischRunner:
     def detect_merlin(self, img):
         return self.detect_colored(img, self.mask_merlin)
 
-    def detect_colored(self, img, color_mask):
+    def detect_colored(self, img, color_mask, preset=None):
         """Mede a largura atual da barra usando a linha do peixe como referência."""
-        # A linha do peixe continua cinza. Use-a para isolar a faixa do jogo
+        # Use a cor da linha do peixe para isolar a faixa do jogo
         # e excluir as asas, reflexos e outros objetos claros acima e abaixo.
+        preset = preset or {}
+        rgb = preset.get("fish_rgb", self.cfg["fish_rgb"])
+        tolerance = preset.get("fish_tol", min(8, self.cfg["fish_tol"]))
         for frame in (img, img[:, :, ::-1]):
-            marker = self.mask_rgb(frame, self.cfg["fish_rgb"], min(8, self.cfg["fish_tol"]))
+            marker = self.mask_rgb(frame, rgb, tolerance)
             counts = marker.sum(axis=0)
             peak = int(counts.argmax())
             if counts[peak] < self.cfg["fish_min_col_px"]:
@@ -28079,17 +28322,27 @@ class FischRunner:
                 return dict(bar_l=l, bar_r=end, bar_c=(l + end) / 2, fish_x=fish)
         return None
 
+    def detect_preset(self, img, preset):
+        # Um perfil antigo permanece estritamente por cor até o usuário optar pelas skins.
+        if preset.get("shapes"):
+            result = self.detect_skin(img)
+            if result is not None:
+                return result
+        return self.detect_colored(img, lambda strip: self.mask_preset(strip, preset), preset)
+
     def detect(self, img, *, tracking=False):
         """img = recorte RGB da regiao do minigame.
         Retorna dict(bar_l, bar_r, bar_c, fish_x) ou None se nao ha minigame."""
         if self.cfg["rod"].startswith("custom:"):
             preset = self.cfg["presets"][self.cfg["rod"]]
-            return self.detect_colored(img, lambda strip: self.mask_preset(strip, preset))
+            return self.detect_preset(img, preset)
         if self.cfg["rod"] in ("merlin", "general"):
-            # Merlin já reconhece branco e rosa na mesma leitura. No Geral,
-            # só use a busca normal quando essa leitura não encontrar o par.
+            # Preserve a leitura rápida das barras clássicas e da Merlin.
             result = self.detect_merlin(img)
             if result is not None or self.cfg["rod"] == "merlin":
+                return result
+            result = self.detect_skin(img)
+            if result is not None:
                 return result
         return self.detect_normal(img, tracking=tracking)
 
@@ -28123,21 +28376,26 @@ class FischRunner:
             return None
         return dict(bar_l=l, bar_r=r, bar_c=(l + r) / 2.0, fish_x=fish)
 
-    def reel_region(self):
-        """Shake e recolhimento precisam observar a mesma faixa horizontal."""
-        preset = self.cfg["presets"].get(self.cfg["rod"], {})
-        return preset.get("reel_region", self.cfg["reel_region"])
+    def crop_region(self, full, region):
+        H, W = full.shape[:2]
+        fx, fy, fw, fh = region
+        x0, y0 = int(fx * W), int(fy * H)
+        return full[y0:y0 + max(1, int(fh * H)), x0:x0 + max(1, int(fw * W))]
 
     def cast(self, inp, stop):
-        self.phase(_("Cast"))
+        self.phase(fisch_tr("Lançamento"))
         mode = self.cfg["cast_mode"]
         region = self.cfg["cast_region"]
         if mode == "manual" and region[2] * self.w > region[3] * self.h / 3:
-            self.log(_("Marked area too wide. Searching automatically."))
+            self.log(fisch_tr("Área larga demais para uma barra marcada. Usando busca automática."))
             mode = "auto"
         peak = FischPeak(self.cfg["cast_target"], self.cfg["cast_advance"])
         rect = None
-        reason = _("fixed time")
+        # Uma faixa imóvel ou uma única leitura não comprovam um lançamento.
+        lowest = 1.
+        rising = False
+        reached = mode == "time"
+        reason = fisch_tr("tempo fixo")
         started = time.monotonic()
         limit = started + self.cfg["cast_hold_max"]
         fallback = started + self.cfg["cast_hold"]
@@ -28146,7 +28404,7 @@ class FischRunner:
             if mode == "time":
                 stop.wait(self.cfg["cast_hold"])
             else:
-                reason = _("safety limit")
+                reason = fisch_tr("limite de segurança")
                 while not stop.is_set():
                     before = time.monotonic()
                     if before >= limit:
@@ -28154,17 +28412,20 @@ class FischRunner:
                     remaining = peak.remaining(before)
                     if remaining is not None and remaining <= .024:
                         stop.wait(max(0, min(remaining, limit - before)))
-                        reason = _("predicted peak • highest reading") + f" {peak.high:.1%}"
+                        reached = before + remaining <= limit
+                        reason = fisch_tr("pico previsto pela subida • maior leitura {:.1%}").format(peak.high)
                         break
-                    if mode in ("auto", "manual") and before >= fallback and not peak.samples:
-                        reason = _("fallback time • no rise detected")
+                    if (before >= fallback and
+                            ((mode == "auto" and not rising) or (mode == "manual" and not peak.samples))):
+                        reason = fisch_tr("tempo reserva • sem subida detectada")
                         break
                     image = self.grab_region(region)
                     stamp = (before + time.monotonic()) / 2
                     if mode == "color":
                         count = self.mask_rgb(image, self.cfg["cast_rgb"], self.cfg["cast_tol"]).sum()
                         if count >= self.cfg["cast_min_px"]:
-                            reason = _("target color detected")
+                            reached = True
+                            reason = fisch_tr("cor detectada")
                             break
                     else:
                         if mode == "manual":
@@ -28176,36 +28437,69 @@ class FischRunner:
                             if level is None and mode == "auto":
                                 rect = None
                             if level is not None:
+                                lowest = min(lowest, level)
+                                rising = rising or level - lowest >= .04
                                 if level >= self.cfg["cast_target"]:
-                                    reason = _("target reached •") + f" {level:.1%}"
+                                    reached = True
+                                    reason = fisch_tr("alvo atingido • {:.1%}").format(level)
                                     break
                                 delay = peak.delay(stamp, level, time.monotonic())
                                 if delay is not None and delay <= .027:
-                                    stop.wait(max(0, min(delay, limit - time.monotonic())))
-                                    reason = _("predicted peak • last reading") + f" {level:.1%}"
+                                    available = limit - time.monotonic()
+                                    reached = delay <= available
+                                    stop.wait(max(0, min(delay, available)))
+                                    reason = fisch_tr("pico previsto • última leitura {:.1%}").format(level)
                                     break
                     stop.wait(.002)
         finally:
             inp.hold(False)
         if not stop.is_set():
-            self.log(_("Released after") + f" {time.monotonic() - started:.3f} s • {reason}")
-        return not stop.is_set()
+            self.log(fisch_tr("Soltei em {:.3f} s • {}").format(time.monotonic() - started, reason))
+        if stop.is_set():
+            return False
+        if mode == "auto" and not rising and not reached:
+            return FISCH_NO_RISE
+        if not reached or (mode == "auto" and not rising):
+            return FISCH_UNCONFIRMED
+        return True
 
-    def shake(self, inp, stop):
-        self.phase("Shake")
+    def reel_region(self):
+        """Shake e recolhimento precisam observar a mesma faixa horizontal."""
+        preset = self.cfg["presets"].get(self.cfg["rod"], {})
+        return preset.get("reel_region", self.cfg["reel_region"])
+
+    def capture_region(self):
+        # A borda de baixo pode ficar fora da faixa original em tela cheia.
+        # Não amplie uma seleção do usuário nem altere Normal e Merlin.
+        preset = self.cfg["presets"].get(self.cfg["rod"], {})
+        return self.preset_region(preset, general=self.cfg["rod"] == "general")
+
+    def preset_region(self, preset, general=False):
+        area = preset.get("reel_region", self.cfg["reel_region"])
+        if ((general or preset.get("shapes")) and "reel_region" not in preset
+                and tuple(area) == tuple(FISCH_DEFAULTS["reel_region"])):
+            x, y, width, height = area
+            return (x, y, width, height + .024)
+        return area
+
+    def shake(self, inp, stop, unconfirmed=False):
+        self.phase(fisch_tr("Verificando lançamento") if unconfirmed else "Shake")
         start = time.monotonic() + self.cfg["shake_start_delay"]
         next_press = start
         sent = 0
         until_reel = self.cfg["shake_mode"] == "until_reel"
         deadline = start + self.cfg["shake_timeout"] if until_reel else None
+        if unconfirmed:
+            deadline = min(deadline if deadline is not None else float("inf"), start + 2.5)
+            self.log(fisch_tr("Lançamento incerto. Verificação de até {:g} s.").format(deadline - start))
         while not stop.is_set():
-            d = self.detect(self.grab_region(self.reel_region()))
+            d = self.detect(self.grab_region(self.capture_region()))
             if d and d["fish_x"] is not None:
-                self.log(_("Reel detected after {sent} Enter presses.", sent=sent))
+                self.log(fisch_tr("Minigame detectado após {} Enter.").format(sent))
                 return True
             now = time.monotonic()
             if deadline is not None and now >= deadline:
-                self.log(_("Timed out after {sent} Enter presses.", sent=sent))
+                self.log(fisch_tr("Tempo esgotado após {} Enter.").format(sent))
                 return False
             if now >= next_press and (until_reel or sent < self.cfg["shake_presses"]):
                 if stop.is_set():
@@ -28214,43 +28508,55 @@ class FischRunner:
                 sent += 1
                 next_press = time.monotonic() + self.cfg["shake_interval"]
                 if not until_reel and sent >= self.cfg["shake_presses"]:
-                    deadline = time.monotonic() + self.cfg["reel_wait_timeout"]
-                    self.log(_("Sent Enter {sent} times. Waiting for the bar.", sent=sent))
+                    after_presses = time.monotonic() + self.cfg["reel_wait_timeout"]
+                    deadline = min(deadline, after_presses) if unconfirmed else after_presses
+                    self.log(fisch_tr("{} Enter enviados. Aguardando a barra.").format(sent))
             stop.wait(.015)
         return False
 
     def reel(self, inp, stop):
-        self.phase(_("Reeling"))
+        self.phase(fisch_tr("Recolhimento"))
+        if self.cfg["rod"] == "merlin":
+            self.log(fisch_tr("Merlin’s Staff • acompanhando a barra branca ou rosa."))
+        elif self.cfg["rod"] == "general":
+            self.log(fisch_tr("Geral • detecção por cores e contornos da barra e do peixe."))
         precise = self.cfg["precision"]
         ctl = FischPrecisionController(self.cfg) if precise else FischController(self.cfg)
         if precise:
-            self.log(_("Maximum precision • tracking fish and bar velocity."))
-        start = last_seen = time.monotonic()
-        last_fish, last_fish_t = None, 0.0
+            self.log(fisch_tr("Precisão máxima • acompanhando a velocidade do peixe e da barra."))
+        start = last_seen = last_motion = time.monotonic()
+        position = None
         try:
             while not stop.is_set():
-                d = self.detect(self.grab_region(self.reel_region()), tracking=precise)
+                d = self.detect(self.grab_region(self.capture_region()), tracking=precise)
                 now = time.monotonic()
-                if stop.is_set() or now - start >= self.cfg["reel_timeout"]:
+                if stop.is_set():
                     return False
-                if d is None:
-                    if now - last_seen > (min(.085, self.cfg["gap_keep"]) if precise else self.cfg["gap_keep"]):
+                if now - start >= self.cfg["reel_timeout"]:
+                    self.log(fisch_tr("Tempo de recolhimento esgotado."))
+                    return False
+                if d is None or d["fish_x"] is None:
+                    # Um reflexo claro pode sobreviver à saída do minigame.
+                    # Somente o par barra + marcador renova o tempo de atividade.
+                    if d is not None and not precise and position is not None and now - last_seen < .4:
+                        inp.hold(ctl.step(d["bar_c"], position[0], d["bar_r"] - d["bar_l"], now))
+                    elif now - last_seen > (min(.085, self.cfg["gap_keep"]) if precise else self.cfg["gap_keep"]):
                         inp.hold(False)
-                    if now - last_seen >= self.cfg["reel_end_grace"]:
+                    grace = self.cfg["reel_end_grace"]
+                    if d is not None:
+                        grace = max(grace, .65)
+                    if now - last_seen >= grace:
                         return True
                 else:
                     last_seen = now
-                    if d["fish_x"] is not None:
-                        last_fish, last_fish_t = d["fish_x"], now
-                    if precise:
-                        if d["fish_x"] is not None:
-                            inp.hold(ctl.step(d["bar_c"], last_fish, d["bar_r"] - d["bar_l"] + 1, now))
-                        elif now - last_fish_t > min(.085, self.cfg["gap_keep"]):
-                            inp.hold(False)
-                    elif last_fish is not None and now - last_fish_t < .4:
-                        inp.hold(ctl.step(d["bar_c"], last_fish, d["bar_r"] - d["bar_l"], now))
-                    else:
-                        inp.hold(False)
+                    current = (d["fish_x"], d["bar_l"], d["bar_r"])
+                    if position is None or any(abs(a - b) >= 2 for a, b in zip(current, position)):
+                        position, last_motion = current, now
+                    elif now - last_motion >= 8:
+                        self.log(fisch_tr("Peixe e barra imóveis por 8 s."))
+                        return False
+                    width = d["bar_r"] - d["bar_l"] + int(precise)
+                    inp.hold(ctl.step(d["bar_c"], d["fish_x"], width, now))
                 stop.wait(self.cfg["loop_sleep"])
         finally:
             inp.hold(False)
@@ -28263,6 +28569,7 @@ class FischRunner:
             self.phase(_("Switch to the game"))
             if stop.wait(self.cfg["start_delay"]):
                 return
+        self.report("started", str(time.monotonic()))
         if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper().split(":"):
             try:
                 self.kwin = FischKWin(self.cfg["screen_offset"])
@@ -28357,30 +28664,59 @@ class FischRunner:
                 inp.tap(43)  # KEY_BACKSLASH
                 navigate.set()
             fails = 0
-            while not stop.is_set() and self.cast(inp, stop):
-                if self.shake(inp, stop):
-                    if not self.reel(inp, stop):
-                        if not stop.is_set():
-                            self.log(_("Reel timeout. Fishing paused."))
-                        return
+            limit = None if self.cfg["infinite"] else self.cfg["cycle_limit"]
+            while not stop.is_set():
+                try:
+                    # Após uma falha, confira se a pesca apareceu tarde ou ainda
+                    # está em curso antes de enviar outro clique de lançamento.
+                    active = None
+                    if fails:
+                        active = self.detect(self.grab_region(self.capture_region()), tracking=self.cfg["precision"])
+                        if stop.is_set():
+                            return
+                    if active is not None and active["fish_x"] is not None:
+                        self.log(fisch_tr("Minigame encontrado. Retomando sem lançar."))
+                        ready = True
+                    else:
+                        result = self.cast(inp, stop)
+                        if not result or stop.is_set():
+                            return
+                        if result is FISCH_NO_RISE and completed and not fails:
+                            # O clique pode ter chegado durante a animação da captura.
+                            # Só a primeira repetição é rápida. A próxima iteração
+                            # verifica se o minigame já apareceu antes de clicar.
+                            self.log(fisch_tr("Sem subida após a pesca. Vou verificar a tela e tentar de novo."))
+                            ready = False
+                        else:
+                            ready = self.shake(inp, stop, result in (FISCH_NO_RISE, FISCH_UNCONFIRMED))
                     if stop.is_set():
                         return
-                    fails = 0
-                    self.report("cycle", "")
-                    completed += 1
-                    if not self.cfg["infinite"] and completed >= self.cfg["cycle_limit"]:
-                        self.log(fisch_tr("Limite de ciclos atingido • {}/{}").format(
-                            completed, self.cfg["cycle_limit"]))
-                        return
-                    if stop.wait(self.cfg["after_catch_wait"]):
-                        return
-                    self.use_items(inp, stop, schedule)
-                elif not stop.is_set():
+                    finished = ready and self.reel(inp, stop)
+                except FischCaptureError as exc:
+                    # cast e reel já soltam o botão em finally. Não repita itens.
+                    self.log(fisch_tr("Falha na captura: {}").format(exc))
+                    finished = False
+                if stop.is_set():
+                    return
+                if not finished:
                     fails += 1
-                    self.log(_("No reel bar ({n}/{limit})", n=fails,
-                               limit=self.cfg["max_fails"]))
                     if fails >= self.cfg["max_fails"]:
+                        self.log(fisch_tr("Limite de falhas. Confira a área e a navegação do Roblox."))
                         return
+                    self.phase(fisch_tr("Recuperando pesca • falha {}/{}").format(fails, self.cfg["max_fails"]))
+                    if stop.wait(min(.45 * fails, 2.)):
+                        return
+                    continue
+                fails = 0
+                self.phase(fisch_tr("Fim do ciclo"))
+                completed += 1
+                self.report("cycle", "")
+                if limit is not None and completed >= limit:
+                    self.log(fisch_tr("Limite de ciclos atingido • {}/{}").format(completed, limit))
+                    return
+                if stop.wait(self.cfg["after_catch_wait"]):
+                    return
+                self.use_items(inp, stop, schedule)
         finally:
             inp.close()
 
@@ -28616,24 +28952,31 @@ def fisch_validate_presets(presets):
         if name.casefold() in names:
             raise ValueError(fisch_tr("Já existe um perfil com esse nome."))
         names.add(name.casefold())
-        if not isinstance(preset, dict) or set(preset) - {"reel_region"} != {"rgb", "end", "tol"}:
+        optional = {"reel_region", "shapes", "fish_rgb", "fish_tol"}
+        if (not isinstance(preset, dict) or set(preset) - optional != {"rgb", "end", "tol"}
+                or type(preset.get("shapes", False)) is not bool
+                or ("fish_rgb" in preset) != ("fish_tol" in preset)):
             raise ValueError(fisch_tr("Perfil inválido."))
         if "reel_region" in preset:
             fisch_validate_region(preset["reel_region"])
         colors = [preset["rgb"]]
+        if "fish_rgb" in preset:
+            colors.append(preset["fish_rgb"])
         if preset["end"] is not None:
             colors.append(preset["end"])
         for color in colors:
             if (not isinstance(color, list) or len(color) != 3
                     or not all(type(c) is int and 0 <= c <= 255 for c in color)):
                 raise ValueError(fisch_tr("Cor inválida. Use #RRGGBB."))
-        if type(preset["tol"]) is not int or not 0 <= preset["tol"] <= 255:
+        if any(type(v) is not int or not 0 <= v <= 255
+               for v in (preset["tol"], preset.get("fish_tol", 0))):
             raise ValueError(fisch_tr("A tolerância deve ficar entre 0 e 255."))
 
 
 class FischColorField(FW.QWidget):
-    def __init__(self, rgb):
+    def __init__(self, rgb, title="Cor da barra"):
         super().__init__()
+        self.title = title
         row = FW.QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         self.text = FW.QLineEdit(FG.QColor(*rgb).name().upper())
@@ -28667,12 +29010,86 @@ class FischColorField(FW.QWidget):
             initial = self.color()
         except ValueError:
             initial = FG.QColor("white")
-        chosen = FW.QColorDialog.getColor(initial, self, fisch_tr("Cor da barra"))
+        chosen = FW.QColorDialog.getColor(initial, self, fisch_tr(self.title))
         if chosen.isValid():
             self.text.setText(chosen.name().upper())
 
     def rgb(self):
         return list(self.color().getRgb()[:3])
+
+
+class FischSkinPreview(FW.QDialog):
+    """Sobrepõe as leituras sem alterar a imagem usada para amostrar cores."""
+    def __init__(self, editor, image):
+        super().__init__(editor)
+        self.editor = editor
+        self.engine = FischRunner(editor.parent().cfg, None, lambda *_: None)
+        self.setWindowTitle(fisch_tr("Testar imagem"))
+        h, w = image.shape[:2]
+        if h >= 540 or w < 2.7*h:
+            area = self.engine.preset_region(editor.values())
+            image = self.engine.crop_region(image, area)
+        self.rgb = image.copy(order="C")
+        h, w = self.rgb.shape[:2]
+        if w < 2 or h < 2:
+            raise ValueError(fisch_tr("A região deve caber na tela. Use frações de 0 a 1."))
+        source = FG.QImage(self.rgb.data, w, h, 3*w, FG.QImage.Format.Format_RGB888)
+        size = self.screen().availableGeometry().size() * .8
+        self.base = FG.QPixmap.fromImage(source).scaled(
+            size.width(), max(80, size.height()-160), FC.Qt.AspectRatioMode.KeepAspectRatio)
+        self.picture = FW.QLabel()
+        self.picture.setFixedSize(self.base.size())
+        self.picture.setCursor(FC.Qt.CursorShape.CrossCursor)
+        self.picture.installEventFilter(self)
+        self.status = FW.QLabel()
+        self.status.setWordWrap(True)
+        layout = FW.QVBoxLayout(self)
+        layout.addWidget(self.status)
+        layout.addWidget(self.picture, alignment=FC.Qt.AlignmentFlag.AlignCenter)
+        row = FW.QHBoxLayout()
+        row.addWidget(FW.QLabel(fisch_tr("Clique na imagem para escolher")))
+        self.target = FW.QComboBox()
+        self.target.addItems([fisch_tr("Cor da barra"), fisch_tr("Cor final"), fisch_tr("Cor do marcador")])
+        row.addWidget(self.target, 1)
+        close = FW.QPushButton(fisch_tr("Voltar"))
+        close.clicked.connect(self.accept)
+        row.addWidget(close)
+        layout.addLayout(row)
+        self.redraw()
+
+    def redraw(self):
+        self.result = self.engine.detect_preset(self.rgb, self.editor.values())
+        pixmap = self.base.copy()
+        if self.result:
+            self.status.setText(fisch_tr("Verde marca os limites da barra. Rosa marca o peixe."))
+            painter = FG.QPainter(pixmap)
+            for key, color in (("bar_l", "#50ffa0"), ("bar_r", "#50ffa0"), ("fish_x", "#ff449e")):
+                x = round((self.result[key]+.5)*pixmap.width()/self.rgb.shape[1])
+                for ink, width in (("#101018", 4), (color, 2)):
+                    painter.setPen(FG.QPen(FG.QColor(ink), width))
+                    painter.drawLine(x, 0, x, pixmap.height())
+            painter.end()
+        else:
+            self.status.setText(fisch_tr("Par não encontrado. Confira a área, as cores e a tolerância."))
+        self.picture.setPixmap(pixmap)
+
+    def eventFilter(self, obj, event):
+        if obj is self.picture and event.type() == FC.QEvent.Type.MouseButtonPress:
+            h, w = self.rgb.shape[:2]
+            x = int(event.position().x()*w/obj.width())
+            y = int(event.position().y()*h/obj.height())
+            if 0 <= x < w and 0 <= y < h:
+                index = self.target.currentIndex()
+                editor = self.editor
+                if index == 1:
+                    editor.gradient.setChecked(True)
+                if index == 2:
+                    editor.custom_marker.setChecked(True)
+                field = (editor.start, editor.end, editor.marker)[index]
+                field.text.setText(FG.QColor(*self.rgb[y, x].tolist()).name().upper())
+                self.redraw()
+            return True
+        return False
 
 
 class FischPresetEditor(FW.QDialog):
@@ -28689,7 +29106,7 @@ class FischPresetEditor(FW.QDialog):
         self.start = FischColorField(preset["rgb"])
         self.gradient = FW.QCheckBox(fisch_tr("A cor muda durante a pesca"))
         self.gradient.setChecked(preset["end"] is not None)
-        self.end = FischColorField(preset["end"] or preset["rgb"])
+        self.end = FischColorField(preset["end"] or preset["rgb"], "Cor final")
         self.end.setEnabled(self.gradient.isChecked())
         self.gradient.toggled.connect(self.end.setEnabled)
         self.tol = FW.QSpinBox()
@@ -28697,13 +29114,28 @@ class FischPresetEditor(FW.QDialog):
         self.tol.setPrefix("± ")
         self.tol.setValue(preset["tol"])
         form.addRow(FischHelpLabel(fisch_tr("Nome"), "preset_name"), self.name)
+        self.shapes = FW.QCheckBox(fisch_tr("Reconhecer skins pelos contornos"))
+        self.shapes.setChecked(preset.get("shapes", key is None))
+        form.addRow(fisch_help_row(self.shapes, "skin_shapes"))
         form.addRow(FischHelpLabel(fisch_tr("Cor da barra"), "preset_color"), self.start)
         form.addRow(fisch_help_row(self.gradient, "gradient"))
         form.addRow(FischHelpLabel(fisch_tr("Cor final"), "end_color"), self.end)
         form.addRow(FischHelpLabel(fisch_tr("Tolerância RGB"), "preset_tol"), self.tol)
-        hint = FW.QLabel(fisch_tr("A tolerância vale para cada canal RGB. Use 0 para cores exatas. "
-                           "Com duas cores, os tons intermediários também são aceitos. "
-                           "Valores altos podem incluir o cenário."))
+        self.custom_marker = FW.QCheckBox(fisch_tr("Personalizar a cor do marcador"))
+        self.custom_marker.setChecked("fish_rgb" in preset)
+        self.marker = FischColorField(preset.get("fish_rgb", parent.cfg["fish_rgb"]), "Cor do marcador")
+        self.marker_tol = FW.QSpinBox()
+        self.marker_tol.setRange(0, 255)
+        self.marker_tol.setPrefix("± ")
+        self.marker_tol.setValue(preset.get("fish_tol", parent.cfg["fish_tol"]))
+        for field in (self.marker, self.marker_tol):
+            field.setEnabled(self.custom_marker.isChecked())
+            self.custom_marker.toggled.connect(field.setEnabled)
+        form.addRow(fisch_help_row(self.custom_marker, "skin_marker"))
+        form.addRow(FischHelpLabel(fisch_tr("Cor do marcador"), "skin_marker"), self.marker)
+        form.addRow(FischHelpLabel(fisch_tr("Tolerância do marcador"), "skin_tol"), self.marker_tol)
+        hint = FW.QLabel(fisch_tr("Com contornos ativados, as cores são usadas como alternativa. "
+                           "Desative os contornos para exigir as cores escolhidas."))
         hint.setWordWrap(True)
         hint.setObjectName("muted")
         form.addRow(hint)
@@ -28719,6 +29151,10 @@ class FischPresetEditor(FW.QDialog):
             button.setAutoDefault(False)
             area_actions.addWidget(button)
         form.addRow(area_actions)
+        self.test_button = FW.QPushButton(fisch_tr("Testar imagem"))
+        self.test_button.setAutoDefault(False)
+        self.test_button.clicked.connect(self.test_image)
+        form.addRow(fisch_help_row(self.test_button, "skin_test"))
         self.capture_timer = FC.QTimer(self)
         self.capture_timer.setSingleShot(True)
         self.capture_timer.timeout.connect(self.capture_area)
@@ -28731,6 +29167,31 @@ class FischPresetEditor(FW.QDialog):
         buttons.addButton(fisch_tr("Cancelar"), FW.QDialogButtonBox.ButtonRole.RejectRole).clicked.connect(self.reject)
         buttons.addButton(fisch_tr("Salvar"), FW.QDialogButtonBox.ButtonRole.AcceptRole).clicked.connect(self.save)
         form.addRow(buttons)
+
+    def values(self):
+        preset = {"rgb": self.start.rgb(), "tol": self.tol.value(),
+                  "end": self.end.rgb() if self.gradient.isChecked() else None}
+        if self.area is not None:
+            preset["reel_region"] = self.area
+        if self.shapes.isChecked():
+            preset["shapes"] = True
+        if self.custom_marker.isChecked():
+            preset.update(fish_rgb=self.marker.rgb(), fish_tol=self.marker_tol.value())
+        return preset
+
+    def test_image(self):
+        path, _filter = QFileDialog.getOpenFileName(self, _("Pick from screenshot…"))
+        if not path:
+            return
+        image = load_image(path)
+        if image is None:
+            FW.QMessageBox.warning(self, fisch_tr("Captura"), _("No picture came from the screen."))
+            return
+        try:
+            self.values()
+            FischSkinPreview(self, image).exec()
+        except (ValueError, VisionError) as exc:
+            FW.QMessageBox.warning(self, fisch_tr("Confira os ajustes"), str(exc))
 
     def set_area(self, area):
         self.area = area
@@ -28834,10 +29295,7 @@ class FischPresetEditor(FW.QDialog):
         try:
             if key in presets:
                 raise ValueError(fisch_tr("Já existe um perfil com esse nome."))
-            presets[key] = {"rgb": self.start.rgb(), "tol": self.tol.value(),
-                            "end": self.end.rgb() if self.gradient.isChecked() else None}
-            if self.area is not None:
-                presets[key]["reel_region"] = self.area
+            presets[key] = self.values()
             current = window.cfg["rod"]
             selected = key if self.key is None or self.key == current else current
             window.save_presets(presets, selected)
@@ -29276,6 +29734,14 @@ class FischPage(QWidget):
             (self.limit_label, FischHelpIcon("cycle_limit"), self.limit,
              self.infinite, FischHelpIcon("infinite")))
         col.addWidget(self.cycle_row)
+        self.active_since = None
+        self.active_seconds = 0.
+        self.stats = QLabel()
+        self.stats.setWordWrap(True)
+        col.addWidget(self.stats)
+        self.stats_timer = FC.QTimer(self)
+        self.stats_timer.setInterval(250)
+        self.stats_timer.timeout.connect(self.refresh_stats)
         self.rod_label = FW.QLabel()
         self.rod = FW.QComboBox()
         self.rod_label.setBuddy(self.rod)
@@ -29355,6 +29821,8 @@ class FischPage(QWidget):
         self.settings.setText(_("Fishing settings"))
         self.reset.setText(_("Reset counter"))
         self.count.setText(_("Fishing cycles: {n}", n=self.cycles))
+        self.stats.setToolTip(fisch_tip("stats"))
+        self.refresh_stats()
         bg, fg, button, accent = {
             "blue": ("#101c30", "#e7f1ff", "#203451", "#90defc"),
             "amoled": ("#000", "#fff", "#141414", "#72efd5"),
@@ -29444,17 +29912,39 @@ class FischPage(QWidget):
             self.stop.set()
         return False
 
+    def refresh_stats(self):
+        seconds = self.active_seconds
+        if self.active_since is not None:
+            seconds += time.monotonic() - self.active_since
+        hours, rest = divmod(int(seconds), 3600)
+        minutes, secs = divmod(rest, 60)
+        rate = self.cycles * 60 / seconds if seconds > 0 else 0.
+        value = f"{rate:.2f}"
+        if LANG == "pt_BR":
+            value = value.replace(".", ",")
+        self.stats.setText(f"{fisch_tr('tempo ativo')} {hours:02}:{minutes:02}:{secs:02}"
+                           f"   •   {value} {fisch_tr('ciclos/min')}")
+
     def clear_count(self):
         self.cycles = 0
+        self.active_seconds = 0.
+        if self.active_since is not None:
+            self.active_since = time.monotonic()
+        self.refresh_stats()
         self.count.setText(_("Fishing cycles: {n}", n=0))
 
     def update_log(self, kind, text):
+        if kind == "started":
+            self.active_since = float(text)
+            self.stats_timer.start()
+            return
         if kind == "item":
             fisch_hotbar_selected(self.cfg)["slots"][text]["used"] += 1
             self.changed.emit()
             return
         if kind == "cycle":
             self.cycles += 1
+            self.refresh_stats()
             self.count.setText(_("Fishing cycles: {n}", n=self.cycles))
             text = _("Fishing cycle complete")
         self.log.appendPlainText(time.strftime("%H:%M:%S  ") + text)
@@ -29552,6 +30042,11 @@ class FischPage(QWidget):
             self.finished.emit()
 
     def done(self):
+        if self.active_since is not None:
+            self.active_seconds += time.monotonic() - self.active_since
+            self.active_since = None
+        self.stats_timer.stop()
+        self.refresh_stats()
         self.worker = None
         self.settings.setEnabled(True)
         self.retranslate()
