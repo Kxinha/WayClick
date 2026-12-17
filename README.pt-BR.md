@@ -665,11 +665,17 @@ quando o zoom muda e prevê o pico pela velocidade de preenchimento. O ciclo
 termina após 0,3 s sem barra, com mais 0,1 s até o próximo lançamento.
 O contador registra ciclos concluídos, mesmo quando o peixe escapa.
 
-Selecione **Geral** para barras brancas ou rosadas que encolhem, **Normal**
-para a barra branca original ou **Merlin’s Staff** para a transição ao rosa.
-Em **Perfis**, salve as cores, a tolerância e uma área de pesca por vara.
-Para calibrar, abra uma imagem ou use o atalho de início quando a barra aparecer.
-Marque a faixa inteira, incluindo a altura da linha do peixe.
+**Geral** reconhece barras brancas, rosadas e skins pelos contornos da barra
+e do marcador. **Normal** procura branco e **Merlin’s Staff** acompanha a
+transição ao rosa. Em **Perfis**, use **Testar imagem** para conferir os
+limites detectados e escolher cores na captura. Ajuste a tolerância do
+marcador separadamente e calibre a faixa inteira, incluindo a altura do
+marcador. Perfis antigos continuam buscando por cor até ativar os contornos.
+
+O tempo ativo e a média de ciclos por minuto excluem pausas e a espera inicial.
+Zerar as métricas preserva o limite da sessão. Se o lançamento parecer falhar,
+o macro procura um minigame atrasado antes de tentar novamente. Ao atingir o
+limite de falhas consecutivas, a pesca é interrompida.
 
 Desmarque **Infinito** para limitar os ciclos de cada sessão. Em **Itens**,
 salve perfis com slot da vara, primeiro uso, atrasos, intervalos e limites.
