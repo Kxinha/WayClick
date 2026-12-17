@@ -6,7 +6,7 @@
 %{!?_udevrulesdir: %global _udevrulesdir %{_prefix}/lib/udev/rules.d}
 
 Name:           wayclick
-Version:        1.23.0
+Version:        1.24.0
 Release:        1%{?dist}
 Summary:        Autoclicker for Wayland, using /dev/uinput
 
@@ -77,6 +77,12 @@ python3 -c "import ast,sys; ast.parse(open('wayclick.py').read())"
 %{_prefix}/lib/modules-load.d/wayclick-uinput.conf
 
 %changelog
+* Thu Dec 17 2026 Kxinha <noreply@github.com> - 1.24.0-1
+- Fisch by AltS2: General and custom presets recognize reel skins by
+  shape, preset image preview with color picking, custom fish marker
+  color, recovery of late or missed casts, active time and cycles per
+  minute.
+
 * Wed Dec 16 2026 Kxinha <noreply@github.com> - 1.23.0-1
 - Fisch by AltS2: General, Normal, Merlin's Staff and custom rod presets
   with their own colors and reel area, item hotbar profiles with
